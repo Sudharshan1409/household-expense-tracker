@@ -73,7 +73,13 @@ export async function createTransaction(
   const isShared = transactionType === "INCOME" ? false : Boolean(data.isShared);
   const paidBy = data.paidBy || user.userId;
   const finalSplits = computeSplits(
-    { ...data, isShared, paidBy, transactionType },
+    {
+      amount: data.amount,
+      isShared,
+      splitType: data.splitType,
+      splits: data.splits,
+      paidBy,
+    },
     user.userId
   );
 
@@ -172,7 +178,13 @@ export async function updateTransaction(
   const isShared = transactionType === "INCOME" ? false : Boolean(data.isShared);
   const paidBy = data.paidBy || existing.paidBy || user.userId;
   const finalSplits = computeSplits(
-    { ...data, isShared, paidBy, transactionType },
+    {
+      amount: data.amount,
+      isShared,
+      splitType: data.splitType,
+      splits: data.splits,
+      paidBy,
+    },
     paidBy
   );
 

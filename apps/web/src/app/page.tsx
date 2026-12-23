@@ -169,7 +169,12 @@ export default function Dashboard() {
         isShared: false,
         splitType: "NONE",
         splits: {},
-        date: data.date ? new Date(`${data.date}:00+05:30`).toISOString() : new Date().toISOString(),
+        date:
+          data.date && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(data.date)
+            ? new Date(`${data.date}:00+05:30`).toISOString()
+            : data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date)
+              ? new Date(`${data.date}T12:00:00+05:30`).toISOString()
+              : new Date().toISOString(),
         transactionType: "EXPENSE",
         paidBy: currentUserId || undefined,
         tags: Array.isArray(data.tags) ? data.tags.slice(0, 3) : [],

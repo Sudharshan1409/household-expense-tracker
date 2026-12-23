@@ -3,7 +3,7 @@ import { db, TABLE_NAME } from "./db";
 import { GetCommand } from "@aws-sdk/lib-dynamodb";
 
 const globalForAuth = globalThis as unknown as {
-  verifier: ReturnType<typeof CognitoJwtVerifier.create> | undefined;
+  verifier: any;
 };
 
 export async function verifyToken(token: string) {
