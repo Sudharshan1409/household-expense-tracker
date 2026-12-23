@@ -30,7 +30,7 @@ interface ManageHouseholdModalProps {
 }
 
 export function ManageHouseholdModal({ isOpen, onClose, household, onSuccess }: ManageHouseholdModalProps) {
-  const { currentUserId } = useHousehold();
+  const { currentUserId, refreshHouseholds } = useHousehold();
   const [activeTab, setActiveTab] = useState<"general" | "members" | "telegram">("general");
   const [name, setName] = useState(household?.name || "");
   const [budget, setBudget] = useState(household?.monthlyBudget || 50000);
@@ -131,8 +131,9 @@ export function ManageHouseholdModal({ isOpen, onClose, household, onSuccess }: 
       const token = session.tokens?.idToken?.toString();
       if (token) {
         await changeMemberRole(token, household.householdId, pendingRoleChange.userId, pendingRoleChange.newRole);
-        fetchMembers();
-        toast("Role updated successfully.");
+        await fetchMembers();
+        await refreshHouseholds();
+        toast.success("Role updated successfully.");
       }
     } catch (error) {
       console.error(error);
@@ -163,8 +164,8 @@ export function ManageHouseholdModal({ isOpen, onClose, household, onSuccess }: 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-lg rounded-xl border bg-card shadow-lg sm:rounded-2xl relative animate-spring-in flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 animate-in fade-in duration-200">
+      <div className="w-full max-w-lg rounded-[26px] border border-white/14 bg-[#111329]/95 shadow-[0_24px_80px_rgba(0,0,0,0.8)] relative animate-spring-in flex flex-col max-h-[85vh] text-white">
         <button 
           onClick={onClose}
           className="absolute right-4 top-4 rounded-full p-2 hover:bg-muted transition-colors z-10"

@@ -11,10 +11,12 @@ const withPWA = withPWAInit({
   },
 });
 
+const allowedDevOrigins = process.env.ALLOWED_DEV_ORIGINS
+  ? process.env.ALLOWED_DEV_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)
+  : ["localhost"];
+
 const nextConfig: NextConfig = {
-  /* config options here */
-  // @ts-ignore - bypassing strict NextConfig type checking in case types are outdated
-  allowedDevOrigins: ['192.168.0.124', '192.168.0.125', 'localhost'],
+  allowedDevOrigins,
 };
 
 export default withPWA(nextConfig);

@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useHousehold } from "@/components/providers/household-provider";
 import { HouseholdSwitcher } from "@/components/household/household-switcher";
 import { Button } from "@/components/ui/button";
 import { PageLoader } from "@/components/ui/page-loader";
-import { Wallet, Target, AlertTriangle, Info, Edit2, X } from "lucide-react";
+import { Wallet, Target, AlertTriangle, Info, Edit2, X, Minus, Plus, ArrowLeftRight } from "lucide-react";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
 import { getRecentTransactions } from "@/actions/transaction";
 import { getHouseholdMembers, updateCategoryBudgets, updateHouseholdSettings, updateMemberBudget, clearMemberBudgetIncrease, updateMemberBudgetIncrease } from "@/actions/household";
 import { MonthPicker } from "@/components/ui/month-picker";
+import { getISTMonthString } from "@/lib/format";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { format } from "date-fns";
@@ -44,6 +45,61 @@ export default function BudgetsPage() {
   const [increaseInput, setIncreaseInput] = useState("");
   const [isClearIncreaseDialogOpen, setIsClearIncreaseDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"variable" | "fixed">("variable");
+  const [moveFromCat, setMoveFromCat] = useState("");
+  const [moveToCat, setMoveToCat] = useState("");
+  const [moveAmount, setMoveAmount] = useState(0);
+  const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const persistCategoryBudgetsDebounced = (next: Record<string, number>) => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(async () => {
+      if (!activeHousehold?.householdId) return;
+      try {
+        const session = await fetchAuthSession();
+        const token = session.tokens?.idToken?.toString();
+        if (!token) return;
+        const cleaned: Record<string, number> = {};
+        Object.entries(next).forEach(([k, v]) => {
+          if (v > 0) cleaned[k] = v;
+        });
+        await updateCategoryBudgets(token, activeHousehold.householdId, cleaned);
+      } catch {
+        toast.error("Failed to save budget change");
+      }
+    }, 450);
+  };
+
+  const stepCategoryBudget = (cat: string, delta: number) => {
+    setCategoryBudgets((prev) => {
+      const current = prev[cat] || 0;
+      const nextVal = Math.max(0, current + delta);
+      const next = { ...prev, [cat]: nextVal };
+      persistCategoryBudgetsDebounced(next);
+      return next;
+    });
+  };
+
+  const handleMoveMoney = async (fromCat: string, toCat: string, amt: number) => {
+    if (!fromCat || !toCat || fromCat === toCat || amt <= 0 || !activeHousehold?.householdId) return;
+    const fromBudget = categoryBudgets[fromCat] || 0;
+    const toBudget = categoryBudgets[toCat] || 0;
+    const updated = {
+      ...categoryBudgets,
+      [fromCat]: Math.max(0, fromBudget - amt),
+      [toCat]: toBudget + amt,
+    };
+    setCategoryBudgets(updated);
+    setMoveAmount(0);
+    try {
+      const session = await fetchAuthSession();
+      const token = session.tokens?.idToken?.toString();
+      if (!token) return;
+      await updateCategoryBudgets(token, activeHousehold.householdId, updated);
+      toast.success(`Moved ₹${amt.toLocaleString("en-IN")} from ${fromCat} to ${toCat}`);
+    } catch {
+      toast.error("Failed to move budget");
+    }
+  };
 
   useEffect(() => {
     if (activeHousehold?.monthlyBudget) {
@@ -51,12 +107,6 @@ export default function BudgetsPage() {
     }
   }, [activeHousehold?.monthlyBudget]);
 
-  const getISTMonthString = () => {
-    const now = new Date();
-    now.setHours(now.getHours() + 5);
-    now.setMinutes(now.getMinutes() + 30);
-    return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  };
   const [selectedMonth, setSelectedMonth] = useState<string>(getISTMonthString());
 
   const { data: transactions = [], isLoading: isTxLoading, mutate: mutateTx } = useAuthSWR(
@@ -269,10 +319,8 @@ export default function BudgetsPage() {
 
       <div className="grid gap-6 md:grid-cols-2">
         {/* Overall Household Budget Card */}
-        <div className="rounded-xl border bg-card text-card-foreground shadow-sm p-6 overflow-hidden relative flex flex-col justify-between">
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-transparent to-transparent opacity-50 pointer-events-none" />
-          
-          <div className="relative space-y-4">
+        <div className="hero-cobalt rounded-[28px] p-6 text-white flex flex-col justify-between">
+          <div className="relative z-10 space-y-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <h2 className="text-xl font-semibold tracking-tight">Overall Household Budget</h2>
@@ -291,16 +339,16 @@ export default function BudgetsPage() {
                 <span className="text-sm md:text-base text-muted-foreground font-medium">total monthly limit</span>
               </div>
               
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-sm text-muted-foreground">
-                <div className="flex items-center gap-1 bg-muted/50 px-2 py-1 rounded-md border">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-sm text-white/80">
+                <div className="flex items-center gap-1 bg-white/12 px-2.5 py-1 rounded-full border border-white/15">
                   <span>Base: ₹{overallBudgetBase.toLocaleString()} (derived)</span>
                 </div>
                 
                 {overallBudgetIncrease > 0 && (
                   <>
-                    <span className="text-muted-foreground/50">+</span>
+                    <span className="text-white/60">+</span>
                     <div className="flex flex-col gap-1.5 w-full mt-1">
-                      <div className="flex items-center gap-1 w-fit bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-3 py-1.5 rounded-md border border-indigo-500/20">
+                      <div className="flex items-center gap-1 w-fit bg-white/15 text-white px-3 py-1 rounded-full border border-white/20">
                         <span className="font-medium">Temp Increase: ₹{overallBudgetIncrease.toLocaleString()}</span>
                       </div>
                       
@@ -359,10 +407,8 @@ export default function BudgetsPage() {
         </div>
 
         {/* My Monthly Budget Card */}
-        <div className="rounded-xl border bg-card text-card-foreground shadow-sm p-6 overflow-hidden relative flex flex-col justify-between">
-          <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/10 via-transparent to-transparent opacity-50 pointer-events-none" />
-          
-          <div className="relative space-y-4">
+        <div className="hero-violet rounded-[28px] p-6 text-white flex flex-col justify-between">
+          <div className="relative z-10 space-y-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <h2 className="text-xl font-semibold tracking-tight">My Monthly Budget</h2>
@@ -399,17 +445,17 @@ export default function BudgetsPage() {
                     <span className="text-sm md:text-base text-muted-foreground font-medium">total monthly limit</span>
                   </div>
                   
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-sm text-muted-foreground">
-                    <div className="flex items-center gap-1 bg-muted/50 px-2 py-1 rounded-md border">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-sm text-white/80">
+                    <div className="flex items-center gap-1 bg-white/12 px-2.5 py-1 rounded-full border border-white/15">
                       <span>Base: ₹{myBudgetBase.toLocaleString()}</span>
-                      <Button variant="ghost" size="icon" onClick={() => setIsEditingMyBudget(true)} className="h-6 w-6 ml-1 hover:bg-background">
+                      <Button variant="ghost" size="icon" onClick={() => setIsEditingMyBudget(true)} className="h-6 w-6 ml-1 text-white hover:bg-white/15">
                         <Edit2 className="h-3 w-3" />
                       </Button>
                     </div>
                     
-                    <span className="text-muted-foreground/50">+</span>
+                    <span className="text-white/60">+</span>
                     
-                    <div className="flex items-center gap-1 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-2 py-1 rounded-md border border-indigo-500/20">
+                    <div className="flex items-center gap-1 bg-white/15 text-white px-2.5 py-1 rounded-full border border-white/20">
                       <span>Temporary Increase: ₹{myBudgetIncrease.toLocaleString()}</span>
                       {myBudgetIncrease > 0 ? (
                         <div className="flex items-center">
@@ -486,8 +532,128 @@ export default function BudgetsPage() {
         </div>
       </div>
 
+      {/* Days Remaining Calendar Grid & Move Money */}
+      <div className="grid gap-6 md:grid-cols-2">
+        <div className="hero-cobalt rounded-[28px] p-6 text-white space-y-4">
+          <div className="relative z-10 flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-semibold">Month Progress</h3>
+              <p className="text-xs text-blue-100/75">
+                {daysLeft} day{daysLeft === 1 ? "" : "s"} left of {daysInMonth} • {Math.round((currentDay / daysInMonth) * 100)}% time elapsed
+              </p>
+            </div>
+            <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tabular-nums">
+              Day {currentDay}/{daysInMonth}
+            </span>
+          </div>
+          <div className="relative z-10 grid grid-cols-10 sm:grid-cols-11 gap-1.5">
+            {Array.from({ length: daysInMonth }, (_, i) => {
+              const dayNum = i + 1;
+              const isPast = dayNum < currentDay;
+              const isToday = dayNum === currentDay;
+              return (
+                <div
+                  key={dayNum}
+                  title={`Day ${dayNum}`}
+                  className={`h-6 rounded-md transition-all ${
+                    isPast
+                      ? "bg-white/20"
+                      : isToday
+                        ? "bg-lime-300 shadow-[0_0_12px_rgba(190,242,100,0.6)]"
+                        : "bg-white/85"
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Move Money Between Category Budgets */}
+        {(() => {
+          const allCats: string[] = activeHousehold?.categories || [];
+          const surplusCats = allCats.filter((c) => (categoryBudgets[c] || 0) - (actualsMap[c] || 0) > 0);
+          const effectiveFrom = moveFromCat && surplusCats.includes(moveFromCat) ? moveFromCat : (surplusCats[0] || "");
+          const effectiveTo = moveToCat && moveToCat !== effectiveFrom ? moveToCat : (allCats.find((c) => c !== effectiveFrom) || "");
+          const maxMovable = effectiveFrom ? Math.max(0, Math.floor((categoryBudgets[effectiveFrom] || 0) - (actualsMap[effectiveFrom] || 0))) : 0;
+          const clampedMove = Math.min(moveAmount, maxMovable);
+
+          return (
+            <div className="hero-emerald rounded-[28px] p-6 text-white space-y-4">
+              <div className="relative z-10 flex items-center justify-between">
+                <div className="flex items-center gap-2 font-semibold">
+                  <ArrowLeftRight className="h-4 w-4 text-emerald-200" />
+                  <span>Move Money</span>
+                </div>
+                <span className="status-lime rounded-full px-3 py-0.5 text-xs font-semibold tabular-nums">
+                  ₹{maxMovable.toLocaleString("en-IN")} free
+                </span>
+              </div>
+
+              {surplusCats.length === 0 ? (
+                <p className="relative z-10 text-xs text-emerald-100/75 py-4">
+                  Set category budgets below to shift unused funds between buckets.
+                </p>
+              ) : (
+                <div className="relative z-10 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-emerald-100/75">From</label>
+                      <select
+                        value={effectiveFrom}
+                        onChange={(e) => { setMoveFromCat(e.target.value); setMoveAmount(0); }}
+                        className="w-full h-9 rounded-xl bg-white/12 border border-white/15 px-2.5 text-sm text-white outline-none"
+                      >
+                        {surplusCats.map((c) => (
+                          <option key={c} value={c} className="bg-[#0f172a] text-white">{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-emerald-100/75">To</label>
+                      <select
+                        value={effectiveTo}
+                        onChange={(e) => setMoveToCat(e.target.value)}
+                        className="w-full h-9 rounded-xl bg-white/12 border border-white/15 px-2.5 text-sm text-white outline-none"
+                      >
+                        {allCats.filter((c) => c !== effectiveFrom).map((c) => (
+                          <option key={c} value={c} className="bg-[#0f172a] text-white">{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-xs tabular-nums">
+                      <span className="text-emerald-100/75">Amount</span>
+                      <span className="font-bold">₹{clampedMove.toLocaleString("en-IN")}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={maxMovable}
+                      step={Math.max(100, Math.round(maxMovable / 40 / 100) * 100 || 100)}
+                      value={clampedMove}
+                      onChange={(e) => setMoveAmount(Number(e.target.value))}
+                      className="w-full h-2 rounded-lg bg-white/20 accent-white cursor-pointer"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={clampedMove <= 0 || !effectiveFrom || !effectiveTo}
+                    onClick={() => handleMoveMoney(effectiveFrom, effectiveTo, clampedMove)}
+                    className="w-full rounded-full bg-white text-[#0b242a] hover:bg-emerald-50 font-semibold"
+                  >
+                    Move ₹{clampedMove.toLocaleString("en-IN")}
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </div>
+
       {/* Category Budgets Card */}
-      <div className="rounded-xl border bg-card text-card-foreground shadow-sm p-6 space-y-6">
+      <div className="glass-card rounded-[28px] p-6 space-y-6">
         <div className="flex items-center justify-between border-b pb-4">
           <div className="flex items-center gap-2">
             <Target className="h-5 w-5 text-primary" />
@@ -585,9 +751,27 @@ export default function BudgetsPage() {
                             />
                           </div>
                         ) : (
-                          <span className="text-sm font-semibold text-muted-foreground">
-                            {hasBudget ? `Budget: ₹${budget.toFixed(2)}` : "No Budget Set"}
-                          </span>
+                          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => stepCategoryBudget(cat, -500)}
+                              title="Decrease budget by ₹500"
+                              className="h-7 w-7 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-white/80"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="text-xs sm:text-sm font-semibold text-white/90 tabular-nums min-w-[78px] text-center">
+                              {hasBudget ? `₹${budget.toLocaleString("en-IN")}` : "No limit"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => stepCategoryBudget(cat, 500)}
+                              title="Increase budget by ₹500"
+                              className="h-7 w-7 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-white/80"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         )}
                       </div>
                       
@@ -606,13 +790,20 @@ export default function BudgetsPage() {
                           </div>
                           
                           {hasBudget ? (
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                              <motion.div 
+                            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-white/[0.1]">
+                              <motion.div
                                 initial={{ width: 0 }}
                                 animate={{ width: `${Math.min(progress, 100)}%` }}
-                                transition={{ duration: 1, ease: "easeOut" }}
-                                className={`h-full rounded-full ${isOver ? 'bg-destructive' : isWarning ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                transition={{ duration: 0.9, ease: "easeOut" }}
+                                className={`h-full rounded-full ${isOver ? 'bg-rose-400' : isWarning ? 'bg-amber-400' : 'bg-emerald-400'}`}
                               />
+                              {isCurrentMonth && (
+                                <div
+                                  title={`${Math.round((currentDay / daysInMonth) * 100)}% of month elapsed`}
+                                  className="absolute top-0 bottom-0 w-0.5 bg-white/85"
+                                  style={{ left: `${Math.min(100, (currentDay / daysInMonth) * 100)}%` }}
+                                />
+                              )}
                             </div>
                           ) : (
                             <div className="h-2 w-full rounded-full bg-muted flex items-center justify-center overflow-hidden">

@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifyBearerRequest } from "@/lib/auth-server";
 
 export async function POST(req: NextRequest) {
+  try {
+    await verifyBearerRequest(req);
+  } catch (err: any) {
+    return NextResponse.json({ ok: false, error: err.message || "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const { image, mimeType, categories = ["Groceries", "Dining Out", "Utilities", "Rent", "Transportation", "Shopping", "Entertainment", "Health"], tags = [] } = await req.json();
 

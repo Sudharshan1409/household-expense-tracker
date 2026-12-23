@@ -1,73 +1,33 @@
 # Household Expense Tracker
 
-A mobile-first, multi-user household finance application for couples and families.
+A mobile-first, multi-user household finance app (Web, PWA & Android APK via Capacitor) for tracking shared household spending, budgets, bills, savings goals, and debts.
 
-## Product goal
-Make recording an expense take under 15 seconds while giving every household member a clear view of:
-- what the household spent,
-- who paid,
-- who actually consumed/bears the expense,
-- budgets and savings,
-- recurring costs,
-- settlements,
-- trends and reports.
+## Current Tech Stack
 
-## Source of truth
-Read these documents before implementation:
-1. `docs/PROJECT_SPEC.md`
-2. `docs/ARCHITECTURE.md`
-3. `docs/DATABASE.md`
-4. `docs/API_SPEC.md`
-5. `docs/UI_GUIDELINES.md`
-6. `docs/DESIGN_SYSTEM.md`
-7. `docs/USER_FLOWS.md`
-8. `docs/FEATURES.md`
-9. `docs/SECURITY.md`
-10. `docs/TESTING.md`
-11. `docs/DEPLOYMENT.md`
-12. `docs/ROADMAP.md`
-13. `TASKS.md`
+- **Frontend (`apps/web`):** Next.js 16 App Router, React 19, TypeScript, Tailwind CSS v4, shadcn (`base-nova` / `@base-ui/react`), Framer Motion, Recharts, SWR, `@ducanh2912/next-pwa`.
+- **Backend:** Next.js Server Actions + Route Handlers with AWS Cognito JWT verification (`aws-jwt-verify`) and household membership/role enforcement.
+- **Database & Storage:** Amazon DynamoDB single-table design (`HouseholdFinance`, `GSI1`, tag partitions `HOUSEHOLD#<id>#TAG#<tag>`, IST `MONTHLY_SUMMARY#YYYY-MM`), Amazon S3 presigned receipt URLs.
+- **AI & Integrations:** Google Gemini 2.5 Flash/Pro (AI Advisor chat, receipt scanner, natural-language quick-add, voice transcription), Telegram bot webhook.
+- **Android APK (`apps/web/android`):** Capacitor 8 wrapper (`com.household.tracker`) pointing at the live Vercel deployment (`https://household-expense-tracker-web.vercel.app`).
+- **Infrastructure (`infra`):** AWS CDK v2 (TypeScript) managing DynamoDB, Cognito User Pool + Google OAuth, and S3.
 
-If documents conflict, `docs/PROJECT_SPEC.md` wins unless a later architecture decision is explicitly documented.
+## Key Commands
 
-## Preferred stack
-### Frontend
-- Next.js 15+ App Router
-- React 19+
-- TypeScript (strict)
-- Tailwind CSS v4
-- shadcn/ui
-- TanStack Query
-- TanStack Table
-- React Hook Form
-- Zod
-- Recharts
-- Framer Motion / Motion
-- Lucide icons
-- PWA capabilities
+```bash
+# Install dependencies
+npm install
 
-### Backend
-- AWS API Gateway HTTP API
-- AWS Lambda (Node.js/TypeScript)
-- Amazon DynamoDB, single-table design
-- Amazon Cognito
-- Amazon S3 for receipts/exports
-- AWS CDK v2 in TypeScript
+# Run web app locally (requires apps/web/.env.local)
+cd apps/web && npm run dev
 
-### Hosting
-- Vercel for Next.js frontend
-- AWS serverless backend
+# Typecheck, lint, and unit tests
+cd apps/web && npm run typecheck && npm run lint && npm test
+```
 
-## Important architectural rules
-- Household is the tenant/security boundary.
-- Each person has a separate account.
-- Users can create/join households.
-- Never confuse `paid amount` with `actual share`.
-- Never use DynamoDB Scan for normal application access patterns.
-- All authorization must be enforced server-side.
-- Monetary values are stored as integer minor units (paise for INR), never floating point.
-- Dates/times are stored in ISO-8601/UTC; household timezone is used for reporting.
-- Keep AWS usage compatible with low-cost/free-tier-oriented personal usage where practical.
+## Architecture Notes
 
-## Start development
-Give your coding AI the prompt in `AI_START_PROMPT.md`.
+- Every household-scoped Server Action verifies both the Cognito JWT and household membership/role.
+- Monetary summaries (`MONTHLY_SUMMARY#YYYY-MM`) and queries use **IST (Asia/Kolkata, UTC+5:30)**.
+- Transaction create, edit (including cross-month date moves, split updates, and tag partition sync), and delete run atomically inside DynamoDB `TransactWriteCommand`.
+- All `/api/ai/*` endpoints require a valid Cognito `Authorization: Bearer <idToken>` header.
+- Set `TELEGRAM_WEBHOOK_SECRET` on the server to enforce `x-telegram-bot-api-secret-token` verification on `/api/telegram/webhook`.

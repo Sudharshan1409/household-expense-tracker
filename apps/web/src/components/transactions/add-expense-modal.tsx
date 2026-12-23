@@ -1,18 +1,20 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { X, Receipt, SplitSquareHorizontal, Camera, Info, Sparkles, Loader2, Mic } from "lucide-react";
+import { X, Receipt, SplitSquareHorizontal, Camera, Info } from "lucide-react";
 import { fetchAuthSession } from "aws-amplify/auth";
-import { createTransaction } from "@/actions/transaction";
+import { createTransaction, updateTransaction } from "@/actions/transaction";
 import { getHouseholdMembers, addHouseholdTag } from "@/actions/household";
 import { Badge } from "@/components/ui/badge";
 import { getUploadPresignedUrl } from "@/actions/s3";
 import { useHousehold } from "@/components/providers/household-provider";
+import { getISTNow } from "@/lib/format";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ScanReceiptButton } from "@/components/transactions/scan-receipt-button";
 import confetti from "canvas-confetti";
 
 export interface ScannedReceiptData {
@@ -33,51 +35,98 @@ interface AddExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
   householdId: string;
-  onSuccess: () => void;
+  onSuccess: (updatedTx?: any) => void;
   currentUserId?: string;
   initialData?: ScannedReceiptData | null;
+  editTransaction?: any | null;
 }
 
-export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, currentUserId, initialData }: AddExpenseModalProps) {
-  const { activeHousehold } = useHousehold();
+function toISTInputString(iso?: string): string {
+  const ist = getISTNow(iso ? new Date(iso) : new Date());
+  if (Number.isNaN(ist.getTime())) return getISTNow(new Date()).toISOString().slice(0, 16);
+  return ist.toISOString().slice(0, 16);
+}
+
+function fromISTInputToISO(input: string): string {
+  // Treat YYYY-MM-DDTHH:mm entered by user as Asia/Kolkata (+05:30)
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(input)) {
+    return new Date(`${input}:00+05:30`).toISOString();
+  }
+  const d = new Date(input);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
+
+export function AddExpenseModal({
+  isOpen,
+  onClose,
+  householdId,
+  onSuccess,
+  currentUserId: currentUserIdProp,
+  initialData,
+  editTransaction,
+}: AddExpenseModalProps) {
+  const { activeHousehold, currentUserId: contextUserId } = useHousehold();
+  const effectiveUserId = currentUserIdProp || contextUserId || "";
+  const isEditing = Boolean(editTransaction);
+
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("Other");
   const [isDatetimeFocused, setIsDatetimeFocused] = useState(false);
-  const [datetime, setDatetime] = useState(() => {
-    const d = new Date();
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  });
-  const [paidBy, setPaidBy] = useState(currentUserId || "");
+  const [datetime, setDatetime] = useState(() => toISTInputString());
+  const [paidBy, setPaidBy] = useState(effectiveUserId);
   const [isShared, setIsShared] = useState(false);
   const [splitType, setSplitType] = useState<"EQUAL" | "PERCENTAGE" | "EXACT">("EQUAL");
   const [members, setMembers] = useState<any[]>([]);
   const [splits, setSplits] = useState<Record<string, number>>({});
   const [transactionType, setTransactionType] = useState<"EXPENSE" | "INCOME">("EXPENSE");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [existingReceiptUrl, setExistingReceiptUrl] = useState<string | undefined>(undefined);
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [linkedDebtId, setLinkedDebtId] = useState("");
-  
+  const [hasAiData, setHasAiData] = useState(false);
+
   const [isLoading, setIsLoading] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState("");
   const [recentTags, setRecentTags] = useState<string[]>([]);
   const [aiSuggestedTags, setAiSuggestedTags] = useState<string[]>([]);
+
+  const applyScannedData = (data: ScannedReceiptData) => {
+    setHasAiData(true);
+    if (data.amount !== undefined && data.amount !== "") setAmount(String(data.amount));
+    if (data.description) setDescription(data.description);
+    if (data.category) setCategory(data.category);
+    if (data.date && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(data.date)) {
+      setDatetime(data.date);
+    } else if (data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
+      setDatetime(`${data.date}T12:00`);
+    }
+    if (data.file) setReceiptFile(data.file);
+    if (data.tags?.length) setAiSuggestedTags(data.tags);
+    if (data.transactionType) setTransactionType(data.transactionType);
+    if (data.isShared !== undefined) setIsShared(data.isShared);
+    if (data.splitType && data.splitType !== "NONE") setSplitType(data.splitType);
+    if (data.splits) setSplits(data.splits);
+    if (data.linkedDebtId) setLinkedDebtId(data.linkedDebtId);
+  };
 
   const loadMembers = async () => {
     try {
       const session = await fetchAuthSession();
       const token = session.tokens?.idToken?.toString();
-      if (token) {
-        const mems = await getHouseholdMembers(token, householdId);
-        setMembers(mems);
-        
-        if (mems.length > 0) {
+      if (!token) return;
+      const mems = await getHouseholdMembers(token, householdId);
+      setMembers(mems);
+
+      if (!editTransaction && !initialData?.splits && mems.length > 0) {
+        setSplits((prev) => {
+          if (Object.keys(prev).length > 0) return prev;
           const defaultSplit: Record<string, number> = {};
-          mems.forEach(m => defaultSplit[m.userId] = 0);
-          setSplits(defaultSplit);
-        }
+          mems.forEach((m: any) => {
+            defaultSplit[m.userId] = 0;
+          });
+          return defaultSplit;
+        });
       }
     } catch (e) {
       console.error(e);
@@ -85,9 +134,49 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
   };
 
   useEffect(() => {
-    if (isOpen) {
-      loadMembers();
-      setAmount(initialData?.amount !== undefined && initialData?.amount !== "" ? String(initialData.amount) : "");
+    if (!isOpen) return;
+    loadMembers();
+
+    if (editTransaction) {
+      const txAmount = Number(editTransaction.amount || 0);
+      setAmount(String(txAmount));
+      setDescription(editTransaction.description || "");
+      setCategory(editTransaction.category || "Other");
+      setDatetime(toISTInputString(editTransaction.date || editTransaction.createdAt));
+      setTransactionType(editTransaction.transactionType || "EXPENSE");
+      setPaidBy(editTransaction.paidBy || effectiveUserId);
+      setIsShared(Boolean(editTransaction.isShared));
+      const mode =
+        editTransaction.splitType === "PERCENTAGE" || editTransaction.splitType === "EXACT"
+          ? editTransaction.splitType
+          : "EQUAL";
+      setSplitType(mode);
+
+      // Convert stored ₹ amounts back into % when editing a PERCENTAGE split
+      const storedSplits = editTransaction.splits || {};
+      if (mode === "PERCENTAGE" && txAmount > 0) {
+        const pctSplits: Record<string, number> = {};
+        Object.entries(storedSplits).forEach(([uid, val]) => {
+          pctSplits[uid] = Number(((Number(val) / txAmount) * 100).toFixed(2));
+        });
+        setSplits(pctSplits);
+      } else {
+        setSplits({ ...storedSplits });
+      }
+
+      setTags(editTransaction.tags || []);
+      setTagInput("");
+      setLinkedDebtId(editTransaction.linkedDebtId || "");
+      setReceiptFile(null);
+      setExistingReceiptUrl(editTransaction.receiptUrl);
+      setAiSuggestedTags([]);
+      setHasAiData(false);
+    } else {
+      setAmount(
+        initialData?.amount !== undefined && initialData?.amount !== ""
+          ? String(initialData.amount)
+          : ""
+      );
       setDescription(initialData?.description || "");
       setCategory(initialData?.category || "Other");
       if (initialData?.date && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(initialData.date)) {
@@ -95,59 +184,82 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
       } else if (initialData?.date && /^\d{4}-\d{2}-\d{2}$/.test(initialData.date)) {
         setDatetime(`${initialData.date}T12:00`);
       } else {
-        const d = new Date();
-        d.setHours(d.getHours() + 5);
-        d.setMinutes(d.getMinutes() + 30);
-        setDatetime(d.toISOString().slice(0, 16));
+        setDatetime(toISTInputString());
       }
-      setSplitType("EQUAL");
-      setPaidBy(currentUserId || "");
-      setError("");
-      setTags([]);
+      setTransactionType(initialData?.transactionType || "EXPENSE");
+      setIsShared(initialData?.isShared ?? false);
+      setSplitType(
+        initialData?.splitType && initialData.splitType !== "NONE"
+          ? initialData.splitType
+          : "EQUAL"
+      );
+      setSplits(initialData?.splits || {});
+      setPaidBy(effectiveUserId);
+      setTags(initialData?.tags && initialData.isShared !== undefined ? initialData.tags : []);
       setTagInput("");
       setLinkedDebtId(initialData?.linkedDebtId || "");
       setReceiptFile(initialData?.file || null);
-      setAiSuggestedTags(initialData?.tags || []);
-      
-      if (initialData?.transactionType) setTransactionType(initialData.transactionType);
-      if (initialData?.isShared !== undefined) setIsShared(initialData.isShared);
-      if (initialData?.splitType && initialData.splitType !== "NONE") setSplitType(initialData.splitType);
-      if (initialData?.splits) setSplits(initialData.splits);
-
-      try {
-        const stored = localStorage.getItem("recent_tags");
-        if (stored) setRecentTags(JSON.parse(stored));
-      } catch (e) {}
+      setExistingReceiptUrl(undefined);
+      setAiSuggestedTags(initialData?.tags && initialData.isShared === undefined ? initialData.tags : []);
+      setHasAiData(Boolean(initialData));
     }
-  }, [isOpen, currentUserId, initialData]);
+
+    try {
+      const stored = localStorage.getItem("recent_tags");
+      if (stored) setRecentTags(JSON.parse(stored));
+    } catch {
+      // ignore storage errors
+    }
+  }, [isOpen, effectiveUserId, initialData, editTransaction]);
 
   const handleSplitChange = (userId: string, val: string) => {
-    setSplits(prev => ({
+    setSplits((prev) => ({
       ...prev,
-      [userId]: parseFloat(val) || 0
+      [userId]: parseFloat(val) || 0,
     }));
   };
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!amount || !description) return;
+    if (!amount || !description.trim()) return;
 
-    // Basic validation
     const totalAmount = parseFloat(amount);
-    if (isShared) {
-      if (splitType === "PERCENTAGE") {
-        const totalPct = Object.values(splits).reduce((a, b) => a + b, 0);
-        if (Math.abs(totalPct - 100) > 0.01) {
-          toast("Percentages must add up to 100%");
+    if (Number.isNaN(totalAmount) || totalAmount <= 0) {
+      toast.error("Please enter a valid positive amount");
+      return;
+    }
+
+    const effectiveShared = transactionType === "EXPENSE" && isShared;
+    let payloadSplits: Record<string, number> = {};
+
+    if (effectiveShared) {
+      if (splitType === "EQUAL") {
+        // Ensure all members are present for EQUAL splits
+        const memberIds =
+          members.length > 0
+            ? members.map((m) => m.userId)
+            : Object.keys(splits).length > 0
+              ? Object.keys(splits)
+              : [paidBy || effectiveUserId];
+        memberIds.forEach((id) => {
+          if (id) payloadSplits[id] = 0;
+        });
+      } else if (splitType === "PERCENTAGE") {
+        const totalPct = Object.values(splits).reduce((a, b) => a + Number(b || 0), 0);
+        if (Math.abs(totalPct - 100) > 0.1) {
+          toast.error(`Percentages must add up to 100% (currently ${totalPct.toFixed(1)}%)`);
           return;
         }
+        payloadSplits = { ...splits };
       } else if (splitType === "EXACT") {
-        const totalSplit = Object.values(splits).reduce((a, b) => a + b, 0);
-        if (Math.abs(totalSplit - totalAmount) > 0.01) {
-          toast(`Exact splits must add up to ${totalAmount}`);
+        const totalSplit = Object.values(splits).reduce((a, b) => a + Number(b || 0), 0);
+        if (Math.abs(totalSplit - totalAmount) > 0.05) {
+          toast.error(`Exact splits must add up to ₹${totalAmount} (currently ₹${totalSplit.toFixed(2)})`);
           return;
         }
+        payloadSplits = { ...splits };
       }
     }
 
@@ -157,120 +269,147 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
       const token = session.tokens?.idToken?.toString();
       if (!token) throw new Error("No auth token");
 
-      let finalReceiptUrl = undefined;
-      
+      let finalReceiptUrl = existingReceiptUrl;
       if (receiptFile) {
         try {
-          // 1. Get presigned URL
-          const { uploadUrl, publicUrl } = await getUploadPresignedUrl(token, householdId, receiptFile.name, receiptFile.type);
-          
-          // 2. Upload directly to S3
+          const { uploadUrl, publicUrl } = await getUploadPresignedUrl(
+            token,
+            householdId,
+            receiptFile.name,
+            receiptFile.type
+          );
           const uploadRes = await fetch(uploadUrl, {
             method: "PUT",
-            headers: {
-              "Content-Type": receiptFile.type,
-            },
+            headers: { "Content-Type": receiptFile.type },
             body: receiptFile,
           });
-
           if (!uploadRes.ok) throw new Error("S3 Upload Failed");
           finalReceiptUrl = publicUrl;
         } catch (uploadError) {
           console.error("Receipt upload failed:", uploadError);
-          // We can choose to fail the whole transaction or just continue without receipt. Let's continue without receipt but log it.
+          toast.error("Receipt upload failed — saving transaction without new photo.");
         }
       }
 
-      // Add any new tags to the household metadata
       for (const tag of tags) {
         if (!activeHousehold?.metadata?.tags?.includes(tag)) {
           await addHouseholdTag(token, householdId, tag);
         }
       }
 
-      const timestampedDate = new Date(datetime);
-
-      await createTransaction(token, householdId, {
-        amount: Number(amount),
-        description,
+      const payload = {
+        amount: totalAmount,
+        description: description.trim(),
         category: transactionType === "INCOME" ? "Income" : category,
-        isShared,
-        splitType: isShared ? splitType : "NONE",
-        splits: isShared ? splits : {},
-        date: timestampedDate.toISOString(),
+        isShared: effectiveShared,
+        splitType: effectiveShared ? splitType : ("NONE" as const),
+        splits: effectiveShared ? payloadSplits : {},
+        date: fromISTInputToISO(datetime),
         transactionType,
-        paidBy,
+        paidBy: paidBy || effectiveUserId,
         receiptUrl: finalReceiptUrl,
         tags,
-        linkedDebtId: (transactionType === "EXPENSE" && category.toLowerCase() === "loan" && linkedDebtId) ? linkedDebtId : undefined,
-      });
+        linkedDebtId:
+          transactionType === "EXPENSE" && category.toLowerCase() === "loan" && linkedDebtId
+            ? linkedDebtId
+            : undefined,
+      };
 
-      confetti({
-        particleCount: 100,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#8b5cf6', '#10b981', '#f59e0b']
-      });
+      let savedResult: any = undefined;
+      if (isEditing) {
+        savedResult = await updateTransaction(token, householdId, editTransaction.SK, payload);
+        toast.success("Transaction updated!");
+      } else {
+        await createTransaction(token, householdId, payload);
+        confetti({
+          particleCount: 100,
+          spread: 70,
+          origin: { y: 0.6 },
+          colors: ["#6c7bff", "#10b981", "#ec4899"],
+        });
+      }
 
       const updatedRecentTags = Array.from(new Set([...tags, ...recentTags])).slice(0, 20);
       setRecentTags(updatedRecentTags);
       try {
         localStorage.setItem("recent_tags", JSON.stringify(updatedRecentTags));
-      } catch (e) {}
+      } catch {
+        // ignore storage errors
+      }
 
-      onSuccess();
+      onSuccess(savedResult);
       onClose();
-      // Reset form
-      setAmount("");
-      setDescription("");
-      setIsShared(false);
-      setSplitType("EQUAL");
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast("Failed to create expense");
+      toast.error(err?.message || `Failed to ${isEditing ? "update" : "create"} transaction`);
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-lg rounded-xl border bg-card p-6 shadow-lg sm:rounded-2xl relative animate-spring-in max-h-[90vh] flex flex-col">
-        <button 
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 animate-in fade-in duration-200">
+      <div className="w-full max-w-lg rounded-[26px] border border-white/14 bg-[#111329]/95 p-5 sm:p-6 shadow-[0_24px_80px_rgba(0,0,0,0.8)] relative animate-spring-in max-h-[90vh] flex flex-col text-white">
+        <button
+          type="button"
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-full p-2 hover:bg-muted transition-colors z-10"
+          className="absolute right-4 top-4 rounded-full p-2 text-white/60 hover:text-white hover:bg-white/10 transition-colors z-10"
         >
           <X className="h-4 w-4" />
         </button>
-        
-        <div className="mb-6 flex items-center gap-3 flex-shrink-0">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Receipt className="h-5 w-5" />
+
+        <div className="mb-4 flex items-center justify-between gap-3 pr-9 flex-shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-500/20 text-indigo-300 border border-indigo-400/25">
+              <Receipt className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-white">
+                {isEditing ? "Edit Transaction" : "Add Transaction"}
+              </h2>
+              <p className="text-xs text-white/55">
+                {isEditing
+                  ? "Updates monthly summaries & tags automatically"
+                  : "Record a new household expense or income"}
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight">Add Expense</h2>
-            <p className="text-sm text-muted-foreground">Record a new household expense</p>
-          </div>
+          {!isEditing && (
+            <ScanReceiptButton
+              onScanSuccess={applyScannedData}
+              className="hidden sm:inline-flex h-8 px-3 text-xs"
+            />
+          )}
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto pr-2 pb-2">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto pr-1 pb-2 custom-scrollbar">
           <div className="space-y-4">
+            {!isEditing && (
+              <div className="sm:hidden">
+                <ScanReceiptButton onScanSuccess={applyScannedData} className="w-full h-10" />
+              </div>
+            )}
 
-            {initialData && (
-              <div className="bg-gradient-to-r from-purple-500/10 via-pink-500/10 to-indigo-500/10 border border-purple-500/30 text-purple-800 dark:text-purple-200 p-3 rounded-xl text-sm flex items-center gap-2 shadow-sm animate-in fade-in-50">
+            {hasAiData && !isEditing && (
+              <div className="bg-gradient-to-r from-purple-500/15 via-pink-500/10 to-indigo-500/15 border border-purple-400/30 text-purple-100 p-3 rounded-2xl text-sm flex items-center gap-2.5">
                 <span className="text-base">✨</span>
                 <div>
-                  <span className="font-semibold block">AI Extracted Details</span>
-                  <span className="text-xs text-muted-foreground">Please review and confirm the auto-filled fields below.</span>
+                  <span className="font-semibold block text-xs">AI Extracted Details</span>
+                  <span className="text-[11px] text-white/65">
+                    Please review and confirm the auto-filled fields below.
+                  </span>
                 </div>
               </div>
             )}
+
             {/* Transaction Type Toggle */}
-            <div className="flex rounded-lg border p-1 bg-muted/50">
+            <div className="flex rounded-full border border-white/12 p-1 bg-white/[0.05]">
               <button
                 type="button"
-                className={`flex-1 rounded-md py-1.5 text-sm font-medium transition-all ${
-                  transactionType === "EXPENSE" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
+                className={`flex-1 rounded-full py-1.5 text-sm font-medium transition-all ${
+                  transactionType === "EXPENSE"
+                    ? "bg-white text-[#0c0e22] shadow-sm"
+                    : "text-white/60 hover:text-white"
                 }`}
                 onClick={() => setTransactionType("EXPENSE")}
               >
@@ -278,8 +417,10 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
               </button>
               <button
                 type="button"
-                className={`flex-1 rounded-md py-1.5 text-sm font-medium transition-all ${
-                  transactionType === "INCOME" ? "bg-background shadow-sm text-emerald-600 dark:text-emerald-400" : "text-muted-foreground hover:text-foreground"
+                className={`flex-1 rounded-full py-1.5 text-sm font-medium transition-all ${
+                  transactionType === "INCOME"
+                    ? "bg-emerald-400 text-[#052e16] shadow-sm"
+                    : "text-white/60 hover:text-white"
                 }`}
                 onClick={() => setTransactionType("INCOME")}
               >
@@ -287,13 +428,13 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
               </button>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Amount</label>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-white/70">Amount (₹)</label>
               <input
                 type="number"
                 step="0.01"
                 required
-                className="flex h-12 w-full rounded-md border border-input bg-background px-3 py-2 text-lg font-semibold placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="flex h-12 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3.5 py-2 text-lg font-bold text-white tabular-nums placeholder:text-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 placeholder="0.00"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -302,92 +443,144 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
             </div>
 
             <div className="space-y-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Description</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-white/70">Description</label>
                 <input
                   required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3.5 py-2 text-sm text-white placeholder:text-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   placeholder="e.g. Groceries"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   disabled={isLoading}
                 />
               </div>
-              
-              <div className={`grid gap-4 ${transactionType === "EXPENSE" ? "grid-cols-2" : "grid-cols-1"}`}>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Date & Time</label>
+
+              <div className={`grid gap-3 ${transactionType === "EXPENSE" ? "grid-cols-2" : "grid-cols-1"}`}>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-white/70">Date & Time (IST)</label>
                   <input
                     type={isDatetimeFocused ? "datetime-local" : "text"}
                     required
                     onFocus={() => setIsDatetimeFocused(true)}
                     onBlur={() => setIsDatetimeFocused(false)}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    value={isDatetimeFocused ? datetime : (datetime ? format(new Date(datetime), "dd/MM/yyyy, hh:mm a") : "")}
+                    className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    value={
+                      isDatetimeFocused
+                        ? datetime
+                        : datetime
+                          ? format(new Date(datetime), "dd/MM/yyyy, hh:mm a")
+                          : ""
+                    }
                     onChange={(e) => setDatetime(e.target.value)}
                     disabled={isLoading}
                   />
                 </div>
 
                 {transactionType === "EXPENSE" && (
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Category</label>
-                    <Select value={category} onValueChange={(val: any) => setCategory(val || "")} disabled={isLoading}>
-                      <SelectTrigger className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-white/70">Category</label>
+                    <Select
+                      value={category}
+                      onValueChange={(val: any) => setCategory(val || "Other")}
+                      disabled={isLoading}
+                    >
+                      <SelectTrigger className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white">
                         <SelectValue placeholder="Select category" />
                       </SelectTrigger>
                       <SelectContent>
-                        {activeHousehold?.categories?.map((cat) => (
-                          <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                        )) || (
-                          <SelectItem value="Other">Other</SelectItem>
-                        )}
+                        {(activeHousehold?.categories || ["Other"]).map((cat) => (
+                          <SelectItem key={cat} value={cat}>
+                            {cat}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
                 )}
               </div>
-              
-              {transactionType === "EXPENSE" && category.toLowerCase() === "loan" && activeHousehold?.metadata?.debts && activeHousehold.metadata.debts.length > 0 && (
-                <div className="space-y-2 mt-2">
-                  <label className="text-sm font-medium">Link to Debt (Optional)</label>
-                  <Select value={linkedDebtId || "none"} onValueChange={(val: any) => setLinkedDebtId(val === "none" ? "" : (val || ""))} disabled={isLoading}>
-                    <SelectTrigger className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                      <SelectValue placeholder="-- None --">
-                        {linkedDebtId && linkedDebtId !== "none" 
-                          ? activeHousehold.metadata.debts.find((d: any) => d.id === linkedDebtId)?.name 
-                          : "-- None --"}
+
+              {/* Paid By Selector */}
+              {members.length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-white/70">
+                    {transactionType === "INCOME" ? "Received By" : "Paid By"}
+                  </label>
+                  <Select
+                    value={paidBy || effectiveUserId}
+                    onValueChange={(val: any) => setPaidBy(val || effectiveUserId)}
+                    disabled={isLoading}
+                  >
+                    <SelectTrigger className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white">
+                      <SelectValue placeholder="Select member">
+                        {members.find((m) => m.userId === (paidBy || effectiveUserId))?.userName ||
+                          "Select member"}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">-- None --</SelectItem>
-                      {activeHousehold.metadata.debts.map((d: any) => (
-                        <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                      {members.map((m) => (
+                        <SelectItem key={m.userId} value={m.userId}>
+                          {m.userName || m.userId}
+                          {m.userId === effectiveUserId ? " (You)" : ""}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
               )}
+
+              {transactionType === "EXPENSE" &&
+                category.toLowerCase() === "loan" &&
+                activeHousehold?.metadata?.debts &&
+                activeHousehold.metadata.debts.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-white/70">Link to Debt (Optional)</label>
+                    <Select
+                      value={linkedDebtId || "none"}
+                      onValueChange={(val: any) => setLinkedDebtId(val === "none" ? "" : val || "")}
+                      disabled={isLoading}
+                    >
+                      <SelectTrigger className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white">
+                        <SelectValue placeholder="-- None --">
+                          {linkedDebtId && linkedDebtId !== "none"
+                            ? activeHousehold.metadata.debts.find((d: any) => d.id === linkedDebtId)?.name
+                            : "-- None --"}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">-- None --</SelectItem>
+                        {activeHousehold.metadata.debts.map((d: any) => (
+                          <SelectItem key={d.id} value={d.id}>
+                            {d.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
             </div>
 
             {/* Tags Input */}
-            <div className="space-y-2 mt-4">
-              <label className="text-sm font-medium">Tags / Events</label>
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-white/70">Tags / Events</label>
               {tags.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-2">
+                <div className="flex flex-wrap gap-2">
                   {tags.map((tag) => (
-                    <Badge key={tag} variant="secondary" className="px-2 py-1 flex items-center gap-1">
+                    <Badge
+                      key={tag}
+                      variant="secondary"
+                      className="px-2.5 py-1 flex items-center gap-1 bg-white/12 text-white border border-white/14"
+                    >
                       #{tag}
-                      <button 
+                      <button
                         type="button"
-                        className="flex items-center justify-center rounded-full hover:bg-muted p-0.5 transition-colors focus:outline-none"
+                        className="flex items-center justify-center rounded-full hover:bg-white/15 p-0.5 transition-colors focus:outline-none"
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
                           setTags(tags.filter((t) => t !== tag));
                         }}
                       >
-                        <X className="h-3 w-3 text-muted-foreground hover:text-destructive" />
+                        <X className="h-3 w-3 text-white/70 hover:text-rose-300" />
                       </button>
                     </Badge>
                   ))}
@@ -402,65 +595,74 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && tagInput.trim()) {
                       e.preventDefault();
-                      const normalizedTag = tagInput.trim().startsWith('#') ? tagInput.trim().substring(1) : tagInput.trim();
-                      if (!tags.includes(normalizedTag)) {
+                      const normalizedTag = tagInput.trim().startsWith("#")
+                        ? tagInput.trim().substring(1)
+                        : tagInput.trim();
+                      if (normalizedTag && !tags.includes(normalizedTag)) {
                         setTags([...tags, normalizedTag]);
                       }
                       setTagInput("");
                     }
                   }}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   disabled={isLoading}
                 />
-                <Button 
+                <Button
                   type="button"
                   variant="outline"
+                  className="rounded-xl border-white/15 bg-white/[0.06] hover:bg-white/12 text-white"
                   onClick={() => {
                     if (tagInput.trim()) {
-                      const normalizedTag = tagInput.trim().startsWith('#') ? tagInput.trim().substring(1) : tagInput.trim();
-                      if (!tags.includes(normalizedTag)) {
+                      const normalizedTag = tagInput.trim().startsWith("#")
+                        ? tagInput.trim().substring(1)
+                        : tagInput.trim();
+                      if (normalizedTag && !tags.includes(normalizedTag)) {
                         setTags([...tags, normalizedTag]);
                       }
                       setTagInput("");
                     }
-                    setTagInput("");
                   }}
                   disabled={!tagInput.trim() || isLoading}
                 >
                   Add
                 </Button>
               </div>
-              
-              {/* Recommended Tags Suggestions */}
+
               {(() => {
-                const allAvailable = Array.from(new Set([
-                  ...aiSuggestedTags, 
-                  ...recentTags,
-                  ...(activeHousehold?.metadata?.tags || [])
-                ])).filter(t => !tags.includes(t));
-                
-                const searchStr = tagInput.trim().replace(/^#/, '').toLowerCase();
-                const matchingTags = searchStr 
-                  ? allAvailable.filter(t => t.toLowerCase().includes(searchStr))
-                  : allAvailable;
-                
-                const displayTags = matchingTags.slice(0, 8);
+                const allAvailable = Array.from(
+                  new Set([
+                    ...aiSuggestedTags,
+                    ...recentTags,
+                    ...(activeHousehold?.metadata?.tags || []),
+                  ])
+                ).filter((t) => !tags.includes(t));
+
+                const searchStr = tagInput.trim().replace(/^#/, "").toLowerCase();
+                const displayTags = (
+                  searchStr
+                    ? allAvailable.filter((t) => t.toLowerCase().includes(searchStr))
+                    : allAvailable
+                ).slice(0, 8);
 
                 if (displayTags.length === 0) return null;
 
                 return (
-                  <div className="mt-3">
-                    <p className="text-xs text-muted-foreground mb-1.5 flex items-center gap-1">
-                      <span className="text-primary">✨</span> Recommended Tags
+                  <div className="pt-1">
+                    <p className="text-[11px] text-white/50 mb-1.5 flex items-center gap-1">
+                      <span className="text-indigo-300">✨</span> Recommended Tags
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {displayTags.map((t: string) => {
                         const isAiSuggested = aiSuggestedTags.includes(t);
                         return (
-                          <Badge 
-                            key={t} 
-                            variant="outline" 
-                            className={`cursor-pointer transition-colors text-xs font-normal border-dashed ${isAiSuggested ? "border-primary/50 text-primary hover:bg-primary/10" : "hover:bg-muted"}`}
+                          <Badge
+                            key={t}
+                            variant="outline"
+                            className={`cursor-pointer transition-colors text-xs font-normal border-dashed ${
+                              isAiSuggested
+                                ? "border-indigo-400/60 text-indigo-200 hover:bg-indigo-500/15"
+                                : "border-white/18 text-white/75 hover:bg-white/10"
+                            }`}
                             onClick={() => {
                               setTags([...tags, t]);
                               setTagInput("");
@@ -477,9 +679,9 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
             </div>
 
             {/* Receipt Upload */}
-            <div className="space-y-2 mt-4">
-              <label className="text-sm font-medium flex items-center gap-2">
-                <Camera className="h-4 w-4" />
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-white/70 flex items-center gap-1.5">
+                <Camera className="h-3.5 w-3.5" />
                 Receipt Photo (Optional)
               </label>
               <input
@@ -487,116 +689,171 @@ export function AddExpenseModal({ isOpen, onClose, householdId, onSuccess, curre
                 accept="image/*"
                 onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
                 disabled={isLoading}
-                className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className="flex w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-xs text-white/80 file:mr-3 file:border-0 file:bg-white/12 file:text-white file:rounded-lg file:px-2.5 file:py-1 file:text-xs file:font-medium"
               />
               {receiptFile && (
-                <div className="text-xs bg-primary/10 text-primary border border-primary/20 rounded-lg px-3 py-2 mt-2 flex items-center justify-between font-medium">
-                  <span className="truncate max-w-[200px]">📎 Attached: {receiptFile.name || "scanned-receipt.jpg"}</span>
-                  <button type="button" onClick={() => setReceiptFile(null)} className="text-destructive hover:underline ml-2">Remove</button>
+                <div className="text-xs bg-indigo-500/15 text-indigo-200 border border-indigo-400/25 rounded-xl px-3 py-2 flex items-center justify-between font-medium">
+                  <span className="truncate max-w-[220px]">
+                    📎 {receiptFile.name || "scanned-receipt.jpg"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReceiptFile(null)}
+                    className="text-rose-300 hover:underline ml-2"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+              {!receiptFile && existingReceiptUrl && (
+                <div className="text-xs bg-white/[0.06] text-white/75 border border-white/12 rounded-xl px-3 py-2 flex items-center justify-between">
+                  <span>Existing receipt attached</span>
+                  <button
+                    type="button"
+                    onClick={() => setExistingReceiptUrl(undefined)}
+                    className="text-rose-300 hover:underline ml-2"
+                  >
+                    Remove
+                  </button>
                 </div>
               )}
             </div>
 
-            <div className="border rounded-xl overflow-hidden mt-2">
-              <div 
-                className="flex items-center justify-between p-4 bg-muted/30 cursor-pointer"
-                onClick={() => setIsShared(!isShared)}
-              >
-                <div className="flex items-center gap-3">
-                  <div className={`p-2 rounded-lg ${isShared ? 'bg-primary/20 text-primary' : 'bg-muted text-muted-foreground'}`}>
-                    <SplitSquareHorizontal className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h3 className="font-medium text-sm">Split this expense</h3>
-                    <p className="text-xs text-muted-foreground">Share this cost with household members</p>
-                  </div>
-                </div>
-                <div className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full">
-                  <input type="checkbox" className="sr-only" checked={isShared} readOnly />
-                  <span className={`flex h-5 w-9 rounded-full transition-colors ${isShared ? 'bg-primary' : 'bg-muted'}`}></span>
-                  <span className={`absolute left-0.5 inline-block h-4 w-4 rounded-full bg-white transition-transform ${isShared ? 'translate-x-4' : 'translate-x-0'}`}></span>
-                </div>
-              </div>
-
-              {isShared && (
-                <div className="p-4 border-t bg-background space-y-4 animate-in slide-in-from-top-2">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <label className="text-xs font-semibold uppercase text-muted-foreground">Split Method</label>
-                      <Tooltip>
-                        <TooltipTrigger type="button" className="text-muted-foreground hover:text-foreground">
-                          <Info className="h-3.5 w-3.5" />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p className="w-[200px] text-sm">
-                            <strong>Equally:</strong> Divided evenly among members.<br/>
-                            <strong>Percentage:</strong> You define the % each person pays.<br/>
-                            <strong>Exact:</strong> You define the exact ₹ amount each person pays.
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
+            {/* Split Toggle */}
+            {transactionType === "EXPENSE" && (
+              <div className="border border-white/12 rounded-2xl overflow-hidden bg-white/[0.04]">
+                <div
+                  className="flex items-center justify-between p-4 cursor-pointer hover:bg-white/[0.05] transition-colors"
+                  onClick={() => setIsShared(!isShared)}
+                >
+                  <div className="flex items-center gap-3">
+                    <div
+                      className={`p-2 rounded-xl ${
+                        isShared ? "bg-indigo-500/25 text-indigo-200" : "bg-white/10 text-white/55"
+                      }`}
+                    >
+                      <SplitSquareHorizontal className="h-4 w-4" />
                     </div>
-                    <div className="flex gap-2">
-                      {["EQUAL", "PERCENTAGE", "EXACT"].map((type) => (
-                        <Button
-                          key={type}
-                          type="button"
-                          variant={splitType === type ? "default" : "outline"}
-                          size="sm"
-                          className="flex-1"
-                          onClick={() => {
-                            setSplitType(type as any);
-                            const defaultSplit: Record<string, number> = {};
-                            members.forEach(m => defaultSplit[m.userId] = 0);
-                            setSplits(defaultSplit); // reset splits correctly on change
-                          }}
-                        >
-                          {type === "EQUAL" ? "Equally" : type === "PERCENTAGE" ? "Percentage" : "Exact"}
-                        </Button>
-                      ))}
+                    <div>
+                      <h3 className="font-medium text-sm text-white">Split this expense</h3>
+                      <p className="text-xs text-white/55">Share this cost with household members</p>
                     </div>
                   </div>
+                  <div className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full">
+                    <input type="checkbox" className="sr-only" checked={isShared} readOnly />
+                    <span
+                      className={`flex h-5 w-9 rounded-full transition-colors ${
+                        isShared ? "bg-indigo-500" : "bg-white/20"
+                      }`}
+                    />
+                    <span
+                      className={`absolute left-0.5 inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                        isShared ? "translate-x-4" : "translate-x-0"
+                      }`}
+                    />
+                  </div>
+                </div>
 
-                  {splitType !== "EQUAL" && (
-                    <div className="space-y-3 pt-2">
-                      <label className="text-xs font-semibold uppercase text-muted-foreground">Member Splits</label>
-                      <div className="space-y-2">
-                        {members.map(m => (
-                          <div key={m.userId} className="flex items-center justify-between gap-3">
-                            <span className="text-sm font-medium truncate flex-1">{m.userName || "Unknown"}</span>
-                            <div className="flex items-center gap-2 w-1/3 relative">
-                              <input
-                                type="number"
-                                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary text-right pr-6"
-                                placeholder="0"
-                                value={splits[m.userId] || ""}
-                                onChange={(e) => handleSplitChange(m.userId, e.target.value)}
-                              />
-                              <span className="absolute right-3 text-sm text-muted-foreground pointer-events-none">
-                                {splitType === "PERCENTAGE" ? "%" : "₹"}
-                              </span>
-                            </div>
-                          </div>
+                {isShared && (
+                  <div className="p-4 border-t border-white/10 space-y-4">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <label className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+                          Split Method
+                        </label>
+                        <Tooltip>
+                          <TooltipTrigger type="button" className="text-white/50 hover:text-white">
+                            <Info className="h-3.5 w-3.5" />
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <p className="w-[200px] text-xs">
+                              <strong>Equally:</strong> Divided evenly among members.
+                              <br />
+                              <strong>Percentage:</strong> Define the % each person owes.
+                              <br />
+                              <strong>Exact:</strong> Define the exact ₹ each person owes.
+                            </p>
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
+                      <div className="flex gap-2">
+                        {(["EQUAL", "PERCENTAGE", "EXACT"] as const).map((type) => (
+                          <Button
+                            key={type}
+                            type="button"
+                            variant={splitType === type ? "default" : "outline"}
+                            size="sm"
+                            className={`flex-1 rounded-full ${
+                              splitType === type
+                                ? "bg-white text-[#0c0e22] hover:bg-white/90"
+                                : "border-white/14 bg-white/[0.05] text-white/75 hover:bg-white/12"
+                            }`}
+                            onClick={() => {
+                              setSplitType(type);
+                              const defaultSplit: Record<string, number> = {};
+                              members.forEach((m) => (defaultSplit[m.userId] = 0));
+                              setSplits(defaultSplit);
+                            }}
+                          >
+                            {type === "EQUAL" ? "Equally" : type === "PERCENTAGE" ? "Percentage" : "Exact"}
+                          </Button>
                         ))}
                       </div>
                     </div>
-                  )}
 
-                  {splitType === "EQUAL" && (
-                    <p className="text-sm text-muted-foreground text-center italic py-2">
-                      This expense will be split equally among all {members.length} members.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+                    {splitType !== "EQUAL" ? (
+                      <div className="space-y-2.5 pt-1">
+                        <label className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+                          Member Splits
+                        </label>
+                        <div className="space-y-2">
+                          {members.map((m) => (
+                            <div key={m.userId} className="flex items-center justify-between gap-3">
+                              <span className="text-sm font-medium text-white truncate flex-1">
+                                {m.userName || "Unknown"}
+                              </span>
+                              <div className="flex items-center gap-2 w-1/3 relative">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  className="flex h-9 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-1 text-sm text-white text-right pr-7 tabular-nums focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                                  placeholder="0"
+                                  value={splits[m.userId] || ""}
+                                  onChange={(e) => handleSplitChange(m.userId, e.target.value)}
+                                />
+                                <span className="absolute right-3 text-xs text-white/55 pointer-events-none">
+                                  {splitType === "PERCENTAGE" ? "%" : "₹"}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-white/55 text-center italic py-1">
+                        Split equally among all {members.length} members.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
-            <div className="mt-4 flex gap-3 pt-4 border-t">
-              <Button type="button" variant="outline" className="flex-1" onClick={onClose}>
+            <div className="mt-4 flex gap-3 pt-4 border-t border-white/10">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1 rounded-full border-white/15 bg-white/[0.06] text-white hover:bg-white/12"
+                onClick={onClose}
+              >
                 Cancel
               </Button>
-              <Button type="submit" className="flex-1" disabled={isLoading}>
-                {isLoading ? "Saving..." : "Save Expense"}
+              <Button
+                type="submit"
+                className="flex-1 rounded-full bg-white text-[#0c0e22] hover:bg-white/90 font-semibold"
+                disabled={isLoading}
+              >
+                {isLoading ? "Saving..." : isEditing ? "Save Changes" : "Save Transaction"}
               </Button>
             </div>
           </div>

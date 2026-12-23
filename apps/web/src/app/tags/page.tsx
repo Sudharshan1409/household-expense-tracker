@@ -210,7 +210,7 @@ export default function TagsPage() {
           <div className="flex-1 space-y-6">
             {selectedTag && (
               <>
-                <div className="bg-card rounded-2xl border p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="glass-card rounded-[28px] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <h2 className="text-2xl font-bold flex items-center gap-2">
                       <Hash className="w-6 h-6 text-primary" />
@@ -254,7 +254,7 @@ export default function TagsPage() {
                   </div>
                 </div>
 
-                <div className="bg-card border rounded-2xl overflow-hidden shadow-sm">
+                <div className="glass-card rounded-[28px] overflow-hidden">
                   {isLoadingTx ? (
                     <div className="p-12 flex justify-center">
                       <div className="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin" />
@@ -303,7 +303,7 @@ export default function TagsPage() {
             )}
             
             {!selectedTag && (
-              <div className="bg-card rounded-2xl border p-12 shadow-sm flex flex-col items-center justify-center text-center">
+              <div className="glass-card rounded-[28px] p-12 flex flex-col items-center justify-center text-center">
                 <div className="w-16 h-16 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-4">
                   <Hash className="w-8 h-8" />
                 </div>

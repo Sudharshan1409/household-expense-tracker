@@ -85,6 +85,7 @@ export default function SavingsPage() {
   const [tempGoalAmount, setTempGoalAmount] = useState("");
   const [tempGoalDate, setTempGoalDate] = useState("");
   const [completedGoals, setCompletedGoals] = useState<string[]>([]);
+  const [extraMonthlySave, setExtraMonthlySave] = useState<number>(2000);
 
   const saveToDB = async (ind: Goal[], hh: Goal[], other: Goal[]) => {
     if (!activeHousehold?.householdId) return;
@@ -609,8 +610,8 @@ export default function SavingsPage() {
           </motion.div>
           
           {/* Premium Unified Savings Card */}
-          <motion.div 
-            className="relative overflow-hidden rounded-3xl border bg-card text-card-foreground shadow-sm"
+          <motion.div
+            className="hero-emerald relative overflow-hidden rounded-[30px] text-white"
             variants={{
               hidden: { opacity: 0, y: 20, scale: 0.98 },
               visible: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 300, damping: 24 } }
@@ -717,8 +718,8 @@ export default function SavingsPage() {
 
           <div className="grid gap-6 md:grid-cols-3">
             {/* Savings Growth Over Time */}
-            <motion.div 
-              className="rounded-xl border bg-card p-6 shadow-sm md:col-span-2"
+            <motion.div
+              className="glass-card rounded-[28px] p-6 md:col-span-2"
               variants={{
                 hidden: { opacity: 0, y: 20 },
                 visible: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
@@ -775,8 +776,8 @@ export default function SavingsPage() {
             <div className="flex flex-col gap-6">
               
               {/* Projected Annual Savings */}
-              <motion.div 
-                className="rounded-xl border bg-card p-6 shadow-sm flex flex-col justify-center relative overflow-hidden"
+              <motion.div
+                className="hero-cobalt rounded-[28px] p-6 text-white flex flex-col justify-center relative overflow-hidden"
                 variants={{
                   hidden: { opacity: 0, y: 20 },
                   visible: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
@@ -955,9 +956,55 @@ export default function SavingsPage() {
                 )}
               </div>
 
+              {/* Save a Bit More What-If Slider */}
+              {(() => {
+                const nextGoal = goalsWithProgress.find((g) => g.progress < 100);
+                if (!nextGoal) return null;
+                const remaining = Math.max(0, nextGoal.amount - (nextGoal.allocated || 0));
+                const basePace = Math.max(1, avgMonthlySavings);
+                const boostedPace = basePace + extraMonthlySave;
+                const currentMonths = Math.ceil(remaining / basePace);
+                const boostedMonths = Math.ceil(remaining / boostedPace);
+                const monthsSaved = Math.max(0, currentMonths - boostedMonths);
+
+                return (
+                  <motion.div
+                    className="hero-emerald rounded-[28px] p-6 text-white space-y-4"
+                    variants={{
+                      hidden: { opacity: 0, y: 20 },
+                      visible: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } },
+                    }}
+                  >
+                    <div className="relative z-10 flex items-center justify-between gap-2">
+                      <h2 className="text-lg font-semibold">Save a bit more</h2>
+                      <span className="status-lime rounded-full px-3 py-0.5 text-xs font-semibold tabular-nums">
+                        +{formatINR(extraMonthlySave)}/mo
+                      </span>
+                    </div>
+                    <div className="relative z-10 space-y-1">
+                      <div className="text-3xl font-bold tabular-nums">
+                        {monthsSaved > 0 ? `${monthsSaved} month${monthsSaved === 1 ? "" : "s"} sooner` : "Same month"}
+                      </div>
+                      <p className="text-xs text-emerald-100/75">
+                        for <strong>{nextGoal.name}</strong> ({boostedMonths} mo vs {currentMonths} mo)
+                      </p>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={50000}
+                      step={500}
+                      value={extraMonthlySave}
+                      onChange={(e) => setExtraMonthlySave(Number(e.target.value))}
+                      className="relative z-10 w-full h-2 rounded-lg bg-white/20 accent-white cursor-pointer"
+                    />
+                  </motion.div>
+                );
+              })()}
+
               {/* Emergency Runway Calculator */}
-              <motion.div 
-                className="rounded-xl border bg-card p-6 shadow-sm flex flex-col justify-center relative overflow-hidden"
+              <motion.div
+                className="hero-violet rounded-[28px] p-6 text-white flex flex-col justify-center relative overflow-hidden"
                 variants={{
                   hidden: { opacity: 0, y: 20 },
                   visible: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }

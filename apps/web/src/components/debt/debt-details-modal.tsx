@@ -50,7 +50,7 @@ export function DebtDetailsModal({ isOpen, onClose, debt, status }: DebtDetailsM
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-lg md:max-w-xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-lg md:max-w-xl max-h-[85vh] overflow-y-auto border border-white/14 bg-[#111329]/95 backdrop-blur-2xl rounded-[24px] text-white">
         <DialogHeader className="mb-4">
           <DialogTitle className="flex items-center gap-3 text-2xl pr-8">
             <div className="p-2 bg-primary/10 rounded-full shrink-0">
@@ -100,7 +100,7 @@ export function DebtDetailsModal({ isOpen, onClose, debt, status }: DebtDetailsM
         </div>
 
         {simulation.neverPayOff && (
-          <div className="bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 p-4 rounded-xl mb-6 flex items-start gap-3 text-sm">
+          <div className="bg-rose-500/15 border border-rose-400/25 text-rose-200 p-4 rounded-2xl mb-6 flex items-start gap-3 text-sm">
             <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
             <p>
               <strong>Warning:</strong> Your monthly payment of {formatCurrency(debt.minimumPayment)} is less than the monthly interest accumulating on this loan. You will never pay off this debt at this rate. Please increase your minimum payment.
@@ -127,11 +127,11 @@ export function DebtDetailsModal({ isOpen, onClose, debt, status }: DebtDetailsM
                   </p>
                 </div>
               </div>
-              <Progress 
-                value={(status.totalPrincipalPaid / totalPaidSoFar) * 100} 
-                className="w-full h-2 bg-red-400/20" 
-                trackClassName="h-2 bg-red-400/20" 
-                indicatorClassName="bg-emerald-500" 
+              <Progress
+                value={(status.totalPrincipalPaid / totalPaidSoFar) * 100}
+                className="w-full h-2"
+                trackClassName="h-2 bg-rose-400/20"
+                indicatorClassName="bg-emerald-400"
               />
               <div className="flex justify-between text-xs">
                 <span className="text-emerald-500 font-medium">{formatCurrency(status.totalPrincipalPaid)} Principal</span>

@@ -70,7 +70,6 @@ export function UserMenu() {
     }
 
     const unsubscribe = Hub.listen("auth", ({ payload }) => {
-      console.log("Auth Hub Event:", payload.event);
       switch (payload.event) {
         case "signedIn":
         case "signInWithRedirect":

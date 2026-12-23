@@ -9,6 +9,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
+import { computeProjectedMonthSpend } from "@/lib/finance";
 
 interface PacingChartProps {
   transactions: any[];
@@ -37,119 +38,158 @@ export function PacingChart({
   fixedCategories = [],
   viewMode,
 }: PacingChartProps) {
-  const { chartData, maxDaily, actualCurrentDay, lastSpend, daysInMonth, hasIdeal, hasPrev, isLosing, idealToday, prevToday } =
-    useMemo(() => {
-      const [yearStr, monthStr] = selectedMonth.split("-");
-      const year = Number(yearStr);
-      const month = Number(monthStr);
-      const daysInMonth = new Date(year, month, 0).getDate();
+  const {
+    chartData,
+    maxDaily,
+    actualCurrentDay,
+    lastSpend,
+    projectedTotal,
+    isCurrentMonth,
+    daysInMonth,
+    hasIdeal,
+    hasPrev,
+    isLosing,
+    idealToday,
+    prevToday,
+    activeBudget,
+  } = useMemo(() => {
+    const [yearStr, monthStr] = selectedMonth.split("-");
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    const daysInMonth = new Date(year, month, 0).getDate();
 
-      const now = new Date();
-      now.setHours(now.getHours() + 5);
-      now.setMinutes(now.getMinutes() + 30);
+    const now = new Date();
+    now.setHours(now.getHours() + 5);
+    now.setMinutes(now.getMinutes() + 30);
 
-      const isCurrentMonth = year === now.getUTCFullYear() && month === now.getUTCMonth() + 1;
-      const actualCurrentDay = isCurrentMonth ? now.getUTCDate() : daysInMonth;
-      const displayDays = isCurrentMonth && actualCurrentDay < 7 ? 7 : actualCurrentDay;
+    const isCurrentMonth = year === now.getUTCFullYear() && month === now.getUTCMonth() + 1;
+    const actualCurrentDay = isCurrentMonth ? now.getUTCDate() : daysInMonth;
 
-      const expenseTxs = transactions.filter(
-        (t) => t.transactionType !== "INCOME" && !fixedCategories.includes(t.category)
-      );
-      const prevExpenseTxs = prevTransactions.filter(
-        (t) => t.transactionType !== "INCOME" && !fixedCategories.includes(t.category)
-      );
+    const expenseTxs = transactions.filter(
+      (t) => t.transactionType !== "INCOME" && !fixedCategories.includes(t.category)
+    );
+    const prevExpenseTxs = prevTransactions.filter(
+      (t) => t.transactionType !== "INCOME" && !fixedCategories.includes(t.category)
+    );
 
-      const hasPrev = prevExpenseTxs.length > 0;
-      const getSpendForTx = (t: any) => {
-        if (viewMode === "household") return t.amount || 0;
-        return t.isShared
-          ? t.splits?.[currentUserId || ""] || 0
-          : t.paidBy === currentUserId
-            ? t.amount
-            : 0;
-      };
+    const hasPrev = prevExpenseTxs.length > 0;
+    const getSpendForTx = (t: any) => {
+      if (viewMode === "household") return t.amount || 0;
+      return t.isShared
+        ? t.splits?.[currentUserId || ""] || 0
+        : t.paidBy === currentUserId
+          ? t.amount
+          : 0;
+    };
 
-      const activeBudget = viewMode === "household" ? overallBudget : budget;
-      const hasIdeal = Boolean(activeBudget && activeBudget > 0);
+    const activeBudget = (viewMode === "household" ? overallBudget : budget) || 0;
+    const hasIdeal = activeBudget > 0;
 
-      let cumulativeSpend = 0;
-      let prevCumulativeSpend = 0;
-      let maxDaily = 0;
+    let cumulativeSpend = 0;
+    let prevCumulativeSpend = 0;
+    let maxDaily = 0;
+    const dailySpends: number[] = [];
 
-      const data: {
-        day: number;
-        currentSpend: number | null;
-        idealSpend: number | null;
-        prevSpend: number | null;
-        dailySpend: number;
-      }[] = [
-        {
-          day: 0,
-          currentSpend: 0,
-          idealSpend: hasIdeal ? 0 : null,
-          prevSpend: hasPrev ? 0 : null,
-          dailySpend: 0,
-        },
-      ];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const daySpend = expenseTxs
+        .filter((t) => new Date(t.date || t.createdAt).getDate() === day)
+        .reduce((sum, t) => sum + getSpendForTx(t), 0);
+      dailySpends.push(daySpend);
+      if (day <= actualCurrentDay && daySpend > maxDaily) maxDaily = daySpend;
+    }
 
-      for (let day = 1; day <= displayDays; day++) {
-        const daySpend = expenseTxs
-          .filter((t) => new Date(t.date || t.createdAt).getDate() === day)
-          .reduce((sum, t) => sum + getSpendForTx(t), 0);
+    // Compute spend through today first so we can forecast remaining days
+    const spendToday = dailySpends
+      .slice(0, actualCurrentDay)
+      .reduce((sum, v) => sum + v, 0);
+    const projectedTotal =
+      isCurrentMonth && actualCurrentDay > 0 && actualCurrentDay < daysInMonth
+        ? computeProjectedMonthSpend(spendToday, actualCurrentDay, daysInMonth)
+        : spendToday;
+    const dailyPaceRate = actualCurrentDay > 0 ? spendToday / actualCurrentDay : 0;
 
-        const prevDaySpend = prevExpenseTxs
-          .filter((t) => new Date(t.date || t.createdAt).getDate() === day)
-          .reduce((sum, t) => sum + getSpendForTx(t), 0);
+    const data: {
+      day: number;
+      currentSpend: number | null;
+      projectedSpend: number | null;
+      idealSpend: number | null;
+      prevSpend: number | null;
+      dailySpend: number;
+    }[] = [
+      {
+        day: 0,
+        currentSpend: 0,
+        projectedSpend: null,
+        idealSpend: hasIdeal ? 0 : null,
+        prevSpend: hasPrev ? 0 : null,
+        dailySpend: 0,
+      },
+    ];
 
-        cumulativeSpend += daySpend;
-        prevCumulativeSpend += prevDaySpend;
-        if (day <= actualCurrentDay && daySpend > maxDaily) maxDaily = daySpend;
+    for (let day = 1; day <= daysInMonth; day++) {
+      const daySpend = dailySpends[day - 1] || 0;
+      const prevDaySpend = prevExpenseTxs
+        .filter((t) => new Date(t.date || t.createdAt).getDate() === day)
+        .reduce((sum, t) => sum + getSpendForTx(t), 0);
 
-        data.push({
-          day,
-          currentSpend: day <= actualCurrentDay ? cumulativeSpend : null,
-          idealSpend: hasIdeal ? ((activeBudget as number) / daysInMonth) * day : null,
-          prevSpend: hasPrev ? prevCumulativeSpend : null,
-          dailySpend: day <= actualCurrentDay ? daySpend : 0,
-        });
-      }
+      if (day <= actualCurrentDay) cumulativeSpend += daySpend;
+      prevCumulativeSpend += prevDaySpend;
 
-      const lastValid = data.filter((d) => d.currentSpend !== null).pop();
-      const lastSpend = lastValid?.currentSpend ?? 0;
-      const idealToday = lastValid?.idealSpend ?? null;
-      const prevToday = lastValid?.prevSpend ?? null;
+      const isForecastDay = isCurrentMonth && day >= actualCurrentDay;
+      const projectedSpend = isForecastDay ? Number((dailyPaceRate * day).toFixed(2)) : null;
 
-      let isLosing = false;
-      if (idealToday !== null) isLosing = lastSpend > idealToday;
-      else if (prevToday !== null) isLosing = lastSpend > prevToday;
+      data.push({
+        day,
+        currentSpend: day <= actualCurrentDay ? cumulativeSpend : null,
+        projectedSpend: spendToday > 0 ? projectedSpend : null,
+        idealSpend: hasIdeal ? (activeBudget / daysInMonth) * day : null,
+        prevSpend: hasPrev ? prevCumulativeSpend : null,
+        dailySpend: day <= actualCurrentDay ? daySpend : 0,
+      });
+    }
 
-      return {
-        chartData: data,
-        maxDaily,
-        actualCurrentDay,
-        lastSpend,
-        daysInMonth,
-        hasIdeal,
-        hasPrev,
-        isLosing,
-        idealToday,
-        prevToday,
-      };
-    }, [transactions, prevTransactions, budget, overallBudget, currentUserId, selectedMonth, fixedCategories, viewMode]);
+    const todayRow = data[actualCurrentDay];
+    const lastSpend = todayRow?.currentSpend ?? 0;
+    const idealToday = todayRow?.idealSpend ?? null;
+    const prevToday = todayRow?.prevSpend ?? null;
+
+    let isLosing = false;
+    if (idealToday !== null) isLosing = lastSpend > idealToday;
+    else if (prevToday !== null) isLosing = lastSpend > prevToday;
+
+    return {
+      chartData: data,
+      maxDaily,
+      actualCurrentDay,
+      lastSpend,
+      projectedTotal,
+      isCurrentMonth,
+      daysInMonth,
+      hasIdeal,
+      hasPrev,
+      isLosing,
+      idealToday,
+      prevToday,
+      activeBudget,
+    };
+  }, [transactions, prevTransactions, budget, overallBudget, currentUserId, selectedMonth, fixedCategories, viewMode]);
 
   if (chartData.length === 0) return null;
 
   const hasGhost = hasIdeal || hasPrev;
   const maxCumulative = Math.max(
-    ...chartData.map((d) => Math.max(d.currentSpend ?? 0, d.idealSpend ?? 0, d.prevSpend ?? 0)),
+    ...chartData.map((d) =>
+      Math.max(d.currentSpend ?? 0, d.projectedSpend ?? 0, d.idealSpend ?? 0, d.prevSpend ?? 0)
+    ),
     100
   );
 
-  // Scale daily bars to sit subtly in the lower 45% of the chart
   const scaledData = chartData.map((d) => ({
     ...d,
-    scaledBar: maxDaily > 0 ? (d.dailySpend / maxDaily) * (maxCumulative * 0.42) : 0,
+    scaledBar: maxDaily > 0 ? (d.dailySpend / maxDaily) * (maxCumulative * 0.4) : 0,
   }));
+
+  const forecastDelta = hasIdeal ? projectedTotal - activeBudget : 0;
 
   return (
     <div className="hero-plum rounded-[28px] p-5 sm:p-6 text-white transition-all duration-300">
@@ -160,11 +200,13 @@ export function PacingChart({
               Spending pace
             </h2>
             <p className="text-xs sm:text-sm text-white/65 mt-0.5">
-              {hasGhost
-                ? `${viewMode === "individual" ? "Your" : "Household"} cumulative spend vs ${
-                    hasIdeal && hasPrev ? "ideal pace & last month" : hasIdeal ? "ideal pace" : "last month"
-                  }`
-                : `${viewMode === "individual" ? "Your" : "Household"} cumulative spend this month`}
+              {isCurrentMonth && projectedTotal > 0
+                ? `Projected ${formatCompactINR(projectedTotal)} by month-end at this pace`
+                : hasGhost
+                  ? `${viewMode === "individual" ? "Your" : "Household"} cumulative spend vs ${
+                      hasIdeal && hasPrev ? "ideal pace & last month" : hasIdeal ? "ideal pace" : "last month"
+                    }`
+                  : `${viewMode === "individual" ? "Your" : "Household"} cumulative spend this month`}
             </p>
           </div>
 
@@ -174,12 +216,18 @@ export function PacingChart({
                 isLosing ? "status-rose" : "status-lime"
               }`}
             >
-              {isLosing ? "Over pace" : "On track"}
+              {isCurrentMonth && hasIdeal
+                ? forecastDelta > 0
+                  ? `${formatCompactINR(forecastDelta)} over plan`
+                  : "On track"
+                : isLosing
+                  ? "Over pace"
+                  : "On track"}
             </span>
           )}
         </div>
 
-        {/* Highlight Callout Pill */}
+        {/* Highlight Callout Pills */}
         <div className="flex flex-wrap items-center gap-2 mt-3 mb-4">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#2d1239] px-3.5 py-1 text-xs font-bold shadow-lg tabular-nums">
             Day {actualCurrentDay}: {formatCompactINR(lastSpend)}
@@ -187,7 +235,7 @@ export function PacingChart({
           {idealToday !== null && (
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/12 border border-white/16 px-3 py-1 text-xs text-white/85 tabular-nums">
               <span className="h-1.5 w-1.5 rounded-full bg-white/70" />
-              Ideal {formatCompactINR(idealToday)}
+              Plan {formatCompactINR(idealToday)}
             </div>
           )}
           {prevToday !== null && (
@@ -214,7 +262,15 @@ export function PacingChart({
                 axisLine={false}
                 tick={{ fontSize: 11, fill: "rgba(255,255,255,0.6)" }}
                 tickFormatter={(val) =>
-                  val === 1 ? "Day 1" : val === actualCurrentDay ? "Today" : val === daysInMonth ? `${daysInMonth}` : ""
+                  val === 1
+                    ? "Day 1"
+                    : val === actualCurrentDay
+                      ? isCurrentMonth
+                        ? "Today"
+                        : `${actualCurrentDay}`
+                      : val === daysInMonth
+                        ? `Day ${daysInMonth}`
+                        : ""
                 }
                 interval={0}
               />
@@ -240,9 +296,11 @@ export function PacingChart({
                   const label =
                     name === "currentSpend"
                       ? "Current Spend"
-                      : name === "idealSpend"
-                        ? "Ideal Pace"
-                        : "Last Month";
+                      : name === "projectedSpend"
+                        ? "Projected"
+                        : name === "idealSpend"
+                          ? "Ideal Pace"
+                          : "Last Month";
                   return [`₹${Math.round(Number(value || 0)).toLocaleString("en-IN")}`, label];
                 }}
                 labelFormatter={(label) => (label === 0 ? "Start of month" : `Day ${label}`)}
@@ -250,18 +308,18 @@ export function PacingChart({
 
               <Bar
                 dataKey="scaledBar"
-                barSize={6}
+                barSize={5}
                 radius={[4, 4, 4, 4]}
-                fill="rgba(255,255,255,0.22)"
+                fill="rgba(255,255,255,0.2)"
                 isAnimationActive={true}
-                animationDuration={1000}
+                animationDuration={900}
               />
 
               {hasPrev && (
                 <Line
                   type="monotone"
                   dataKey="prevSpend"
-                  stroke="rgba(249, 168, 212, 0.72)"
+                  stroke="rgba(249, 168, 212, 0.65)"
                   strokeWidth={2}
                   strokeDasharray="3 5"
                   dot={false}
@@ -273,9 +331,21 @@ export function PacingChart({
                 <Line
                   type="monotone"
                   dataKey="idealSpend"
-                  stroke="rgba(255, 255, 255, 0.55)"
+                  stroke="rgba(255, 255, 255, 0.5)"
                   strokeWidth={2}
                   strokeDasharray="5 5"
+                  dot={false}
+                  activeDot={false}
+                />
+              )}
+
+              {isCurrentMonth && (
+                <Line
+                  type="monotone"
+                  dataKey="projectedSpend"
+                  stroke="rgba(255, 255, 255, 0.8)"
+                  strokeWidth={2.5}
+                  strokeDasharray="4 6"
                   dot={false}
                   activeDot={false}
                 />
@@ -294,7 +364,7 @@ export function PacingChart({
                   stroke: "rgba(244, 114, 182, 0.75)",
                   strokeWidth: 4,
                 }}
-                animationDuration={1200}
+                animationDuration={1100}
               />
             </ComposedChart>
           </ResponsiveContainer>
@@ -306,7 +376,7 @@ export function PacingChart({
               ? "Variable expenses only (fixed excluded)"
               : "All expenses included"}
           </span>
-          <span>Bars show daily spikes</span>
+          <span>Dotted white = projected pace</span>
         </div>
       </div>
     </div>

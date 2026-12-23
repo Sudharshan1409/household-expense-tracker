@@ -77,7 +77,10 @@ export function ChatBubble() {
             
             const res = await fetch("/api/ai/transcribe-audio", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                ...(tokenRef.current ? { Authorization: `Bearer ${tokenRef.current}` } : {}),
+              },
               body: JSON.stringify({
                 audioBase64: base64data,
                 mimeType: audioBlob.type,
@@ -149,6 +152,39 @@ export function ChatBubble() {
     }
   }, [messages]);
 
+  // Persist chat history per household in localStorage
+  const storageKey = activeHousehold?.householdId ? `chat_history_${activeHousehold.householdId}` : null;
+  const loadedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!storageKey || loadedKeyRef.current === storageKey) return;
+    loadedKeyRef.current = storageKey;
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMessages(parsed);
+        }
+      }
+    } catch {
+      // ignore storage read errors
+    }
+  }, [storageKey, setMessages]);
+
+  useEffect(() => {
+    if (!storageKey || loadedKeyRef.current !== storageKey) return;
+    try {
+      if (messages.length === 0) {
+        localStorage.removeItem(storageKey);
+      } else {
+        localStorage.setItem(storageKey, JSON.stringify(messages.slice(-40)));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [messages, storageKey]);
+
   const isLoading = status === 'submitted' || status === 'streaming';
 
   useEffect(() => {
@@ -199,7 +235,12 @@ export function ChatBubble() {
               <div className="flex items-center gap-1">
                 {messages.length > 0 && (
                   <button 
-                    onClick={() => setMessages([])} 
+                    onClick={() => {
+                      setMessages([]);
+                      if (storageKey) {
+                        try { localStorage.removeItem(storageKey); } catch {}
+                      }
+                    }} 
                     className="hover:bg-primary-foreground/20 p-1 rounded-md transition-colors mr-1"
                     title="Clear Chat"
                   >

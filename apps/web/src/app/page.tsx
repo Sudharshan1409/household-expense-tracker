@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from "recharts";
 import { MonthPicker } from "@/components/ui/month-picker";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -21,7 +21,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
-import { getRecentTransactions } from "@/actions/transaction";
+import { getRecentTransactions, createTransaction } from "@/actions/transaction";
 import { AddExpenseModal, ScannedReceiptData } from "@/components/transactions/add-expense-modal";
 import { TransactionDetailsModal } from "@/components/transactions/transaction-details-modal";
 import { useHousehold } from "@/components/providers/household-provider";
@@ -33,28 +33,11 @@ import { PacingChart } from "@/components/dashboard/pacing-chart";
 import { DailyAvgModal } from "@/components/dashboard/daily-avg-modal";
 import { PageLoader } from "@/components/ui/page-loader";
 import { getCategoryStyle } from "@/lib/category-style";
+import { formatINR, formatINRPrecise, getISTNow, getISTMonthString, getISTDayKey } from "@/lib/format";
+import { fetchAuthSession } from "aws-amplify/auth";
 import { format } from "date-fns";
 import { toast } from "sonner";
-
-const formatINR = (val: number) => {
-  return `₹${Math.round(val).toLocaleString("en-IN")}`;
-};
-
-const formatINRPrecise = (val: number) => {
-  return `₹${val.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 0 })}`;
-};
-
-const getISTNow = () => {
-  const now = new Date();
-  now.setHours(now.getHours() + 5);
-  now.setMinutes(now.getMinutes() + 30);
-  return now;
-};
-
-const getISTMonthString = () => {
-  const now = getISTNow();
-  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-};
+import { Loader2 } from "lucide-react";
 
 function ProgressRing({ progress, size = 108, strokeWidth = 10 }: { progress: number; size?: number; strokeWidth?: number }) {
   const clamped = Math.max(0, Math.min(progress, 100));
@@ -108,6 +91,98 @@ export default function Dashboard() {
   const [viewMode, setViewMode] = useState<"individual" | "household">("individual");
   const [selectedMonth, setSelectedMonth] = useState<string>(getISTMonthString());
   const [clockLabel, setClockLabel] = useState<{ date: string; time: string } | null>(null);
+  const [quickInput, setQuickInput] = useState("");
+  const [isParsingQuick, setIsParsingQuick] = useState(false);
+  const [tickerIndex, setTickerIndex] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setTickerIndex((i) => i + 1);
+    }, 4500);
+    return () => clearInterval(id);
+  }, []);
+
+  const parseQuickText = async (text: string) => {
+    const session = await fetchAuthSession();
+    const token = session.tokens?.idToken?.toString();
+    if (!token) throw new Error("Please sign in first");
+
+    const res = await fetch("/api/ai/parse-text", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        text,
+        categories: activeHousehold?.categories || [],
+        tags: activeHousehold?.metadata?.tags || [],
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.ok) throw new Error(json.error || "Could not parse expense");
+    return { token, data: json.data };
+  };
+
+  const handleQuickAdd = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const text = quickInput.trim();
+    if (!text) {
+      setScannedData(null);
+      setIsModalOpen(true);
+      return;
+    }
+
+    setIsParsingQuick(true);
+    try {
+      const { data } = await parseQuickText(text);
+      setScannedData(data);
+      setQuickInput("");
+      setIsModalOpen(true);
+    } catch (err: any) {
+      toast.error(err.message || "Could not parse text — opening empty form");
+      setScannedData({ description: text });
+      setIsModalOpen(true);
+    } finally {
+      setIsParsingQuick(false);
+    }
+  };
+
+  const handleQuickPersonalSave = async () => {
+    const text = quickInput.trim();
+    if (!text || !activeHousehold?.householdId) return;
+    setIsParsingQuick(true);
+    try {
+      const { token, data } = await parseQuickText(text);
+      const amt = Number(data?.amount || 0);
+      if (!amt || amt <= 0) {
+        setScannedData(data);
+        setQuickInput("");
+        setIsModalOpen(true);
+        toast("Couldn't detect amount — please confirm in the form.");
+        return;
+      }
+      await createTransaction(token, activeHousehold.householdId, {
+        amount: amt,
+        description: data.description || text,
+        category: data.category || "Other",
+        isShared: false,
+        splitType: "NONE",
+        splits: {},
+        date: data.date ? new Date(`${data.date}:00+05:30`).toISOString() : new Date().toISOString(),
+        transactionType: "EXPENSE",
+        paidBy: currentUserId || undefined,
+        tags: Array.isArray(data.tags) ? data.tags.slice(0, 3) : [],
+      });
+      setQuickInput("");
+      handleTransactionSuccess();
+      toast.success(`Saved ${formatINR(amt)} to ${data.category || "Other"}`);
+    } catch (err: any) {
+      toast.error(err.message || "Quick save failed");
+    } finally {
+      setIsParsingQuick(false);
+    }
+  };
 
   useEffect(() => {
     const updateClock = () => {
@@ -211,16 +286,10 @@ export default function Dashboard() {
   const dailySpendLimit = activeBudget > 0 && budgetRemaining > 0 && isCurrentMonth ? budgetRemaining / daysLeft : 0;
 
   // Spent today
-  const todayKey = `${istNow.getUTCFullYear()}-${String(istNow.getUTCMonth() + 1).padStart(2, "0")}-${String(istNow.getUTCDate()).padStart(2, "0")}`;
+  const todayKey = getISTDayKey(new Date());
   const spentToday = isCurrentMonth
     ? expenseTxs
-        .filter((tx) => {
-          const d = new Date(tx.date || tx.createdAt);
-          d.setHours(d.getHours() + 5);
-          d.setMinutes(d.getMinutes() + 30);
-          const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-          return key === todayKey;
-        })
+        .filter((tx) => getISTDayKey(tx.date || tx.createdAt) === todayKey)
         .reduce((sum, tx) => sum + getExpenseShare(tx), 0)
     : 0;
 
@@ -228,6 +297,13 @@ export default function Dashboard() {
   const prevExpenseTxs = prevTransactions.filter((tx) => tx.transactionType !== "INCOME");
   const prevActiveSpend = prevExpenseTxs.reduce((sum, tx) => sum + getExpenseShare(tx), 0);
   const spendDiff = prevActiveSpend > 0 ? ((activeSpend - prevActiveSpend) / prevActiveSpend) * 100 : 0;
+
+  // Next-to-usual: compare variable spend through the same day-of-month
+  const prevVariableToSameDay = prevExpenseTxs
+    .filter((tx) => !fixedCategories.includes(tx.category))
+    .filter((tx) => getISTNow(tx.date || tx.createdAt).getUTCDate() <= currentDay)
+    .reduce((sum, tx) => sum + getExpenseShare(tx), 0);
+  const usualDelta = activeVariableSpend - prevVariableToSameDay;
 
   // Category breakdown (variable first, or all if no fixed categories set)
   const categoryTotalsMap: Record<string, number> = {};
@@ -317,6 +393,32 @@ export default function Dashboard() {
     color: c.style.color,
   }));
 
+  // Rotating hero insights ticker
+  const tickerItems: string[] = [];
+  if (isCurrentMonth) {
+    tickerItems.push(
+      `${isIndividual ? "You spent" : "Household spent"} ${formatINR(spentToday)} today`
+    );
+  } else {
+    tickerItems.push(
+      `${visibleTransactions.length} transaction${visibleTransactions.length === 1 ? "" : "s"} in ${monthLabel}`
+    );
+  }
+  if (prevActiveSpend > 0) {
+    tickerItems.push(
+      `${spendDiff > 0 ? "+" : "-"}${Math.abs(spendDiff).toFixed(1)}% vs last month`
+    );
+  }
+  if (topVariableCategory) {
+    tickerItems.push(
+      `${topVariableCategory.name} is ${topVariableCategory.pct.toFixed(0)}% of spend`
+    );
+  }
+  if (activeBudget > 0 && isCurrentMonth && budgetRemaining > 0) {
+    tickerItems.push(`${daysLeft} day${daysLeft === 1 ? "" : "s"} left in ${monthLabel}`);
+  }
+  const activeTickerIdx = tickerItems.length > 0 ? tickerIndex % tickerItems.length : 0;
+
   const otherTotal = categoryRows.slice(6).reduce((s, c) => s + c.value, 0);
   if (otherTotal > 0) {
     donutData.push({ name: "More", value: otherTotal, color: "rgba(255,255,255,0.28)" });
@@ -382,46 +484,80 @@ export default function Dashboard() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-white/65">
-          {isCurrentMonth ? (
-            <span>
-              {isIndividual ? "You spent " : "Household spent "}
-              <strong className="text-white font-semibold tabular-nums">{formatINR(spentToday)}</strong> today
-            </span>
-          ) : (
-            <span>
-              <strong className="text-white font-semibold tabular-nums">{visibleTransactions.length}</strong>{" "}
-              transaction{visibleTransactions.length === 1 ? "" : "s"} in {monthLabel}
-            </span>
-          )}
-          {prevActiveSpend > 0 && (
-            <span className="inline-flex items-center gap-1.5 text-xs">
-              <span className="h-1 w-1 rounded-full bg-white/35" />
-              <span className={spendDiff <= 0 ? "text-emerald-300 font-medium" : "text-rose-300 font-medium"}>
-                {spendDiff > 0 ? "+" : "-"}{Math.abs(spendDiff).toFixed(1)}% vs last month
-              </span>
-            </span>
+        <div className="flex items-center gap-3 min-h-[24px] text-sm text-white/70">
+          <AnimatePresence mode="wait">
+            <motion.span
+              key={tickerItems[activeTickerIdx]}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.25 }}
+              className="truncate"
+            >
+              {tickerItems[activeTickerIdx]}
+            </motion.span>
+          </AnimatePresence>
+          {tickerItems.length > 1 && (
+            <div className="flex items-center gap-1 shrink-0">
+              {tickerItems.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`Insight ${idx + 1}`}
+                  onClick={() => setTickerIndex(idx)}
+                  className={`h-1.5 rounded-full transition-all ${
+                    idx === activeTickerIdx ? "w-4 bg-white" : "w-1.5 bg-white/30"
+                  }`}
+                />
+              ))}
+            </div>
           )}
         </div>
       </div>
 
-      {/* Quick-Add Pill Bar */}
-      <button
-        type="button"
-        onClick={() => {
-          setScannedData(null);
-          setIsModalOpen(true);
-        }}
-        className="group w-full flex items-center justify-between gap-3 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.1] pl-5 pr-2 py-2 backdrop-blur-xl transition-all duration-200 shadow-[0_12px_36px_-18px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.12)] text-left"
+      {/* Quick-Add Pill Bar (wired to /api/ai/parse-text) */}
+      <form
+        onSubmit={handleQuickAdd}
+        className="w-full flex items-center justify-between gap-2 rounded-full border border-white/14 bg-white/[0.06] focus-within:border-indigo-400/50 focus-within:bg-white/[0.09] pl-5 pr-2 py-2 backdrop-blur-xl transition-all duration-200 shadow-[0_12px_36px_-18px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.12)]"
       >
-        <span className="text-sm sm:text-base text-white/55 group-hover:text-white/75 truncate transition-colors">
-          Add spending, like groceries ₹450…
-        </span>
-        <span className="inline-flex items-center gap-1.5 shrink-0 rounded-full bg-white text-[#0c0e22] px-5 py-2.5 text-sm font-semibold shadow-md transition-transform group-hover:scale-[1.03] group-active:scale-95">
-          Add
-          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-        </span>
-      </button>
+        <input
+          type="text"
+          value={quickInput}
+          onChange={(e) => setQuickInput(e.target.value)}
+          placeholder="Add spending, like groceries ₹450…"
+          disabled={isParsingQuick}
+          className="flex-1 bg-transparent text-sm sm:text-base text-white placeholder:text-white/50 outline-none min-w-0"
+        />
+        <div className="flex items-center gap-1.5 shrink-0">
+          {quickInput.trim().length > 0 && !isParsingQuick && (
+            <button
+              type="button"
+              onClick={handleQuickPersonalSave}
+              title="1-tap save as personal expense"
+              className="hidden sm:inline-flex items-center rounded-full border border-white/16 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2 text-xs font-semibold transition-colors"
+            >
+              Quick save
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={isParsingQuick}
+            className="inline-flex items-center gap-1.5 shrink-0 rounded-full bg-white text-[#0c0e22] px-5 py-2.5 text-sm font-semibold shadow-md transition-transform hover:scale-[1.03] active:scale-95 disabled:opacity-70"
+          >
+            {isParsingQuick ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Parsing
+              </>
+            ) : (
+              <>
+                Add
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </div>
+      </form>
 
       {/* Top-Level View Mode Toggle + Month Picker */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -572,6 +708,53 @@ export default function Dashboard() {
           </div>
         </div>
       </motion.div>
+
+      {/* Next-to-Usual Comparison Card */}
+      {prevVariableToSameDay > 0 && (
+        <div className="glass-card rounded-[28px] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white">Next to usual (day {currentDay})</h3>
+              <p className="text-xs text-white/55">
+                {usualDelta <= 0
+                  ? `${formatINR(Math.abs(usualDelta))} less than last month by this day`
+                  : `${formatINR(usualDelta)} more than last month by this day`}
+              </p>
+            </div>
+            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${usualDelta <= 0 ? "status-lime" : "status-rose"}`}>
+              {usualDelta <= 0 ? "Below usual" : "Above usual"}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <div className="space-y-1.5">
+              <div
+                className="rounded-2xl bg-white/10 border border-white/12 p-3 flex items-start justify-center font-bold text-white tabular-nums transition-all"
+                style={{
+                  height: `${Math.max(58, Math.min(108, (prevVariableToSameDay / Math.max(prevVariableToSameDay, activeVariableSpend, 1)) * 108))}px`,
+                }}
+              >
+                {formatINR(prevVariableToSameDay)}
+              </div>
+              <div className="text-center text-xs text-white/55">Usually</div>
+            </div>
+            <div className="space-y-1.5">
+              <div
+                className={`rounded-2xl border p-3 flex items-start justify-center font-bold tabular-nums transition-all ${
+                  usualDelta <= 0
+                    ? "bg-gradient-to-b from-amber-300 to-amber-500 border-amber-200/50 text-[#3b1c00]"
+                    : "bg-gradient-to-b from-rose-300 to-rose-500 border-rose-200/50 text-[#4c0519]"
+                }`}
+                style={{
+                  height: `${Math.max(58, Math.min(108, (activeVariableSpend / Math.max(prevVariableToSameDay, activeVariableSpend, 1)) * 108))}px`,
+                }}
+              >
+                {formatINR(activeVariableSpend)}
+              </div>
+              <div className="text-center text-xs text-white/55">So far</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Bento Grid: Categories + Pacing Chart */}
       <div className="grid gap-6 lg:grid-cols-2">
@@ -943,6 +1126,7 @@ export default function Dashboard() {
               setScannedData(null);
             }}
             householdId={activeHousehold.householdId}
+            currentUserId={currentUserId || undefined}
             onSuccess={() => {
               handleTransactionSuccess();
               setScannedData(null);

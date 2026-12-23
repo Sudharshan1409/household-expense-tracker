@@ -3,9 +3,9 @@ import { DynamoDBDocumentClient, ScanCommand, UpdateCommand, PutCommand } from "
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 
-const client = new DynamoDBClient({ region: "ap-south-1" });
+const client = new DynamoDBClient({ region: process.env.AWS_REGION || "ap-south-1" });
 const db = DynamoDBDocumentClient.from(client);
-const TABLE_NAME = "ExpenseTracker-dev";
+const TABLE_NAME = process.env.DYNAMODB_TABLE_NAME || "HouseholdFinance-dev";
 
 async function main() {
   const scan = new ScanCommand({

@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Sparkles, Trophy, TrendingDown, Landmark, PieChart, Coins } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export default function WrappedPage() {
   const { activeHousehold, isLoading: isHouseholdLoading } = useHousehold();
@@ -197,7 +198,7 @@ export default function WrappedPage() {
 
   return (
     <div 
-      className="bg-background text-foreground flex flex-col relative overflow-hidden rounded-xl border shadow-sm"
+      className="glass-card text-foreground flex flex-col relative overflow-hidden rounded-[28px]"
       style={{ height: "calc(100dvh - 6rem)" }}
     >
       <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 via-background to-pink-500/5 pointer-events-none" />
@@ -211,13 +212,24 @@ export default function WrappedPage() {
         </Link>
         
         {availableYears.length > 1 && (
-          <select 
-            value={selectedYear} 
-            onChange={(e) => { setSelectedYear(Number(e.target.value)); setStep(0); }}
-            className="bg-transparent border border-input rounded-md px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary"
+          <Select
+            value={String(selectedYear)}
+            onValueChange={(val: any) => {
+              setSelectedYear(Number(val));
+              setStep(0);
+            }}
           >
-            {availableYears.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
+            <SelectTrigger className="w-[110px] rounded-full border-white/14 bg-white/[0.06] text-white">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {availableYears.map((y) => (
+                <SelectItem key={y} value={String(y)}>
+                  {y}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
       </div>
 

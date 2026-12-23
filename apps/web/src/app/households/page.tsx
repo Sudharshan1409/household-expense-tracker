@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuthSWRGlobal } from "@/hooks/use-auth-swr";
 import { getUserHouseholds, getHousehold, leaveHousehold, deleteHousehold } from "@/actions/household";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ const getDetailedHouseholds = async (token: string) => {
 };
 
 export default function SettingsPage() {
+  const router = useRouter();
   // State for the modal
   const [activeHousehold, setActiveHousehold] = useState<any>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -100,7 +102,7 @@ export default function SettingsPage() {
           <h2 className="text-xl font-semibold flex items-center gap-2">
             <Home className="w-5 h-5" /> Your Households
           </h2>
-          <Button variant="outline" size="sm" onClick={() => window.location.href = '/onboarding'}>
+          <Button variant="outline" size="sm" className="rounded-full border-white/14 bg-white/[0.06] text-white" onClick={() => router.push('/onboarding')}>
             Create New
           </Button>
         </div>
@@ -110,7 +112,7 @@ export default function SettingsPage() {
         ) : (
           <div className="grid gap-4">
             {households.map((hh) => (
-              <div key={hh.householdId} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-5 bg-card border rounded-xl shadow-sm gap-4">
+              <div key={hh.householdId} className="glass-card rounded-[24px] flex flex-col sm:flex-row items-start sm:items-center justify-between p-5 gap-4">
                 <div className="w-full sm:w-auto">
                   <h3 className="text-lg font-semibold">{hh.name}</h3>
                   <div className="flex items-center gap-2 mt-1.5 text-sm text-muted-foreground">

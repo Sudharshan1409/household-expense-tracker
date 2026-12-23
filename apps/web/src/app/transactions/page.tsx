@@ -14,14 +14,15 @@ import { Search, Filter } from "lucide-react";
 import { useHousehold } from "@/components/providers/household-provider";
 import { HouseholdSwitcher } from "@/components/household/household-switcher";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
-import { getRecentTransactions, deleteTransaction, updateTransactionTags } from "@/actions/transaction";
+import { getRecentTransactions, deleteTransaction, updateTransactionTags, getTransactionsFromDate } from "@/actions/transaction";
 import { getHouseholdMembers, addHouseholdTag } from "@/actions/household";
 import { AddExpenseModal, ScannedReceiptData } from "@/components/transactions/add-expense-modal";
-
 import { TransactionDetailsModal } from "@/components/transactions/transaction-details-modal";
+import { getCategoryStyle } from "@/lib/category-style";
+import { getISTMonthString, formatINRPrecise, escapeCSVField } from "@/lib/format";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Trash2, Tag, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trash2, Tag, X, Download } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,12 +46,6 @@ export default function TransactionsPage() {
   const [filterTag, setFilterTag] = useState("ALL");
 
   // Default to current month in IST
-  const getISTMonthString = () => {
-    const now = new Date();
-    now.setHours(now.getHours() + 5);
-    now.setMinutes(now.getMinutes() + 30);
-    return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  };
   const [selectedMonth, setSelectedMonth] = useState<string>(getISTMonthString());
 
   const { data: transactions = [], isLoading: isTxLoading, mutate: mutateTx } = useAuthSWR(
@@ -112,6 +107,47 @@ export default function TransactionsPage() {
   const [isBulkDeleteAlertOpen, setIsBulkDeleteAlertOpen] = useState(false);
   const [bulkTagInput, setBulkTagInput] = useState("");
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
+  const [isExportingAll, setIsExportingAll] = useState(false);
+
+  const handleExportAllCSV = async () => {
+    if (!activeHousehold?.householdId) return;
+    setIsExportingAll(true);
+    try {
+      const session = await fetchAuthSession();
+      const token = session.tokens?.idToken?.toString();
+      if (!token) return;
+      const allTxs = await getTransactionsFromDate(token, activeHousehold.householdId, "2000-01-01");
+      if (allTxs.length === 0) {
+        toast("No transactions to export");
+        return;
+      }
+      const headers = ["Date", "Description", "Category", "Amount", "Paid By", "Type", "Tags"];
+      const csv = [
+        headers.join(","),
+        ...allTxs.map((t: any) =>
+          [
+            escapeCSVField(format(new Date(t.date || t.createdAt), "yyyy-MM-dd")),
+            escapeCSVField(t.description),
+            escapeCSVField(t.category),
+            Number(t.amount || 0),
+            escapeCSVField(members.find((m: any) => m.userId === t.paidBy)?.userName || "Unknown"),
+            escapeCSVField(t.transactionType || "EXPENSE"),
+            escapeCSVField((t.tags || []).join("; ")),
+          ].join(",")
+        ),
+      ].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `all_transactions_${getISTMonthString()}.csv`;
+      link.click();
+      toast.success(`Exported ${allTxs.length} transactions`);
+    } catch {
+      toast.error("Failed to export transactions");
+    } finally {
+      setIsExportingAll(false);
+    }
+  };
 
   // We no longer need loadTransactions since SWR handles revalidation,
   // but we keep the reference for onUpdate/onDelete success callbacks
@@ -142,7 +178,13 @@ export default function TransactionsPage() {
   };
 
   const filteredTransactions = transactions.filter(tx => {
-    const matchesSearch = tx.description.toLowerCase().includes(searchTerm.toLowerCase());
+    const q = searchTerm.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      tx.description?.toLowerCase().includes(q) ||
+      tx.category?.toLowerCase().includes(q) ||
+      String(tx.amount ?? "").includes(q) ||
+      (Array.isArray(tx.tags) && tx.tags.some((t: string) => t.toLowerCase().includes(q.replace(/^#/, ""))));
     const matchesCategory = filterCategory === "ALL" || tx.category === filterCategory;
     const matchesMember = filterMember === "ALL" || tx.paidBy === filterMember;
     const matchesTag = filterTag === "ALL" || (tx.tags && tx.tags.includes(filterTag));
@@ -261,6 +303,17 @@ export default function TransactionsPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportAllCSV}
+            disabled={isExportingAll}
+            className="rounded-full border-white/14 bg-white/[0.06] text-white hover:bg-white/12 h-9"
+            title="Export all-time transactions as CSV"
+          >
+            <Download className="h-4 w-4 sm:mr-1.5" />
+            <span className="hidden sm:inline">{isExportingAll ? "Exporting..." : "Export All"}</span>
+          </Button>
           <HouseholdSwitcher />
 
           <Button
@@ -393,6 +446,7 @@ export default function TransactionsPage() {
               <Button type="button" variant="ghost" onClick={() => {
                 setTempCategory("ALL");
                 setTempMember("ALL");
+                setTempTag("ALL");
                 setTempMonth(getISTMonthString());
               }}>
                 Reset defaults
@@ -482,60 +536,66 @@ export default function TransactionsPage() {
           }
         />
       ) : (
-        <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
-          <div className="bg-muted/50 p-4 border-b flex items-center justify-between text-sm font-medium">
+        <div className="glass-card rounded-[28px] overflow-hidden">
+          <div className="bg-white/[0.04] p-4 border-b border-white/10 flex items-center justify-between text-sm font-medium text-white">
             <div className="flex items-center gap-3">
-              <input 
-                type="checkbox" 
-                className="w-4 h-4 rounded border-gray-300 accent-primary cursor-pointer"
+              <input
+                type="checkbox"
+                className="w-4 h-4 rounded border-white/25 bg-white/10 accent-indigo-500 cursor-pointer"
                 checked={paginatedTransactions.length > 0 && paginatedTransactions.every(tx => selectedIds.has(tx.id))}
                 onChange={handleSelectAll}
               />
               <span>Select All (Page {currentPage})</span>
             </div>
-            <div className="text-muted-foreground">
+            <div className="text-white/60 tabular-nums">
               Total {filteredTransactions.length} results
             </div>
           </div>
-          <div className="divide-y">
+          <div className="divide-y divide-white/[0.07]">
             {paginatedTransactions.map((tx) => {
               const myLiability = tx.splits?.[currentUserId || ""] || 0;
               const isPayer = tx.paidBy === currentUserId;
               const isSelected = selectedIds.has(tx.id);
-              
+              const isIncome = tx.transactionType === "INCOME";
+              const style = getCategoryStyle(isIncome ? "Income" : tx.category);
+              const Icon = style.icon;
+
               return (
-                <div 
-                  key={tx.id} 
-                  className={`flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-6 transition-colors hover:bg-muted/50 gap-4 cursor-pointer ${isSelected ? 'bg-primary/5 hover:bg-primary/10' : ''}`}
+                <div
+                  key={tx.id}
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 transition-colors hover:bg-white/[0.06] gap-3 cursor-pointer ${isSelected ? 'bg-indigo-500/15 hover:bg-indigo-500/20' : ''}`}
                   onClick={() => setSelectedTx(tx)}
                 >
-                  <div className="flex items-center gap-4">
-                    <div className="flex items-center h-full pt-1 sm:pt-0" onClick={(e) => e.stopPropagation()}>
-                      <input 
-                        type="checkbox" 
-                        className="w-4 h-4 rounded border-gray-300 accent-primary cursor-pointer"
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex items-center h-full" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4 rounded border-white/25 bg-white/10 accent-indigo-500 cursor-pointer"
                         checked={isSelected}
                         onChange={(e) => toggleSelection(tx.id, e as any)}
                       />
                     </div>
-                    <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0 text-primary font-bold">
-                      {tx.category.substring(0, 2).toUpperCase()}
+                    <div
+                      className="h-10 w-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                      style={{ backgroundColor: style.bg, color: style.text }}
+                    >
+                      <Icon className="h-5 w-5" />
                     </div>
-                    <div>
-                      <p className="font-semibold">{tx.description}</p>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
-                        <span className="bg-muted px-2 py-0.5 rounded-full text-xs">{tx.category}</span>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-white truncate">{tx.description}</p>
+                      <div className="flex items-center gap-2 text-xs text-white/55 mt-0.5 flex-wrap">
+                        <span className="bg-white/[0.08] px-2 py-0.5 rounded-full text-white/75">{tx.category}</span>
                         <span>•</span>
                         <span>{format(new Date(tx.date || tx.createdAt), "dd/MM/yyyy")}</span>
                       </div>
                     </div>
                   </div>
-                  <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center ml-8 sm:ml-0">
-                    <div className="font-bold text-lg">
-                      ₹{tx.amount.toFixed(2)}
+                  <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center ml-8 sm:ml-0 shrink-0">
+                    <div className={`font-bold text-base sm:text-lg tabular-nums ${isIncome ? "text-emerald-300" : "text-white"}`}>
+                      {isIncome ? "+" : ""}{formatINRPrecise(Number(tx.amount || 0))}
                     </div>
-                    <div className={`text-xs mt-1 font-medium ${isPayer ? "text-emerald-500" : "text-muted-foreground"}`}>
-                      {isPayer ? "Paid by you" : tx.isShared ? `Your share: ₹${myLiability.toFixed(2)}` : `Paid by ${getMemberName(tx.paidBy)}`}
+                    <div className={`text-xs mt-0.5 font-medium ${isPayer ? "text-emerald-300/90" : "text-white/55"}`}>
+                      {isPayer ? "Paid by you" : tx.isShared ? `Your share: ${formatINRPrecise(myLiability)}` : `Paid by ${getMemberName(tx.paidBy)}`}
                     </div>
                   </div>
                 </div>
@@ -579,6 +639,7 @@ export default function TransactionsPage() {
               setScannedData(null);
             }}
             householdId={activeHousehold.householdId}
+            currentUserId={currentUserId || undefined}
             onSuccess={() => {
               loadTransactions();
               setScannedData(null);

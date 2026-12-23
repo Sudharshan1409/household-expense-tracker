@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { fetchAuthSession } from "aws-amplify/auth";
 import { Button } from "@/components/ui/button";
 import { Camera, Upload, Sparkles, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -90,9 +91,16 @@ export function ScanReceiptButton({ onScanSuccess, className = "", iconOnly = fa
       ];
       const tags = activeHousehold?.metadata?.tags || [];
 
+      const session = await fetchAuthSession();
+      const token = session.tokens?.idToken?.toString();
+      if (!token) throw new Error("Please sign in to scan receipts.");
+
       const res = await fetch("/api/ai/analyze-receipt", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           image: base64String,
           mimeType,
@@ -133,14 +141,13 @@ export function ScanReceiptButton({ onScanSuccess, className = "", iconOnly = fa
         </button>
       ) : (
         <Button
+          type="button"
           onClick={() => setShowPicker(true)}
           variant="outline"
-          className={`relative group border-purple-500/40 hover:border-purple-500 bg-gradient-to-r from-purple-500/5 via-pink-500/5 to-indigo-500/5 hover:from-purple-500/10 hover:via-pink-500/10 hover:to-indigo-500/10 transition-all text-purple-700 dark:text-purple-300 gap-2 font-medium shadow-sm ${className}`}
+          className={`relative group border-purple-400/35 hover:border-purple-400/70 bg-gradient-to-r from-purple-500/15 via-pink-500/10 to-indigo-500/15 hover:from-purple-500/25 hover:to-indigo-500/25 transition-all text-purple-200 gap-2 font-medium shadow-sm rounded-full ${className}`}
         >
-          <Sparkles className="h-4 w-4 text-purple-500 animate-pulse" />
-          <span className="bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 dark:from-purple-400 dark:via-pink-400 dark:to-indigo-400 bg-clip-text text-transparent font-semibold">
-            AI Scan Bill
-          </span>
+          <Sparkles className="h-4 w-4 text-purple-300" />
+          <span className="font-semibold">AI Scan Bill</span>
         </Button>
       )}
 

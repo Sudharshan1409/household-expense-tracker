@@ -501,7 +501,7 @@ export default function DebtPlannerPage() {
         <>
           {/* Projection Chart */}
           {!isDebtFree && projection.length > 0 && (
-            <Card className="bg-gradient-to-br from-card to-card/50 border-red-500/20 shadow-sm relative overflow-hidden">
+            <Card className="hero-plum border-0 rounded-[28px] text-white relative overflow-hidden">
               <div className="absolute top-0 right-0 p-8 opacity-5">
                 <TrendingDown className="h-32 w-32" />
               </div>
@@ -600,9 +600,9 @@ export default function DebtPlannerPage() {
               const isPaidOff = status.currentBalance <= 0;
 
               return (
-                <Card 
-                  key={debt.id} 
-                  className={`cursor-pointer hover:border-primary transition-colors ${isPaidOff ? "opacity-60 grayscale" : ""}`}
+                <Card
+                  key={debt.id}
+                  className={`glass-card rounded-[24px] cursor-pointer hover:border-white/25 transition-all ${isPaidOff ? "opacity-60 grayscale" : ""}`}
                   onClick={() => setDetailsDebt(debt)}
                 >
                   <CardHeader className="pb-2 flex flex-row items-start justify-between">

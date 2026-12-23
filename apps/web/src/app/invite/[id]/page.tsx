@@ -2,7 +2,7 @@
 
 import { useEffect, useState, use } from "react";
 import { fetchAuthSession } from "aws-amplify/auth";
-import { joinHousehold, getHousehold, getUserHouseholds } from "@/actions/household";
+import { joinHousehold, getHouseholdInviteInfo, getUserHouseholds } from "@/actions/household";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 
@@ -23,15 +23,15 @@ export default function InvitePage({ params }: { params: Promise<{ id: string }>
         const token = session.tokens?.idToken?.toString();
         if (!token) throw new Error("No token");
 
-        const memberships = await getUserHouseholds(token);
-        const isAlreadyMember = memberships.some((m: any) => m.householdId === resolvedParams.id);
-        
+        const memberships: any = await getUserHouseholds(token);
+        const isAlreadyMember = Array.isArray(memberships) && memberships.some((m: any) => m.householdId === resolvedParams.id);
+
         if (isAlreadyMember) {
           setStatus("already_member");
           return;
         }
 
-        const metadata = await getHousehold(token, resolvedParams.id);
+        const metadata = await getHouseholdInviteInfo(token, resolvedParams.id);
         if (metadata) {
           setHouseholdName(metadata.name);
           setStatus("ready");
@@ -71,7 +71,7 @@ export default function InvitePage({ params }: { params: Promise<{ id: string }>
 
   return (
     <div className="flex min-h-[80vh] items-center justify-center p-4">
-      <div className="max-w-md w-full p-8 bg-card border rounded-2xl shadow-lg text-center space-y-6">
+      <div className="glass-card max-w-md w-full p-8 rounded-[28px] text-center space-y-6 text-white">
         <h1 className="text-2xl font-bold">Household Invitation</h1>
         
         {status === "loading" && (
@@ -116,7 +116,7 @@ export default function InvitePage({ params }: { params: Promise<{ id: string }>
 
         {status === "success" && (
           <div className="space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-green-600">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
               <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
               </svg>

@@ -12,11 +12,10 @@ export function LoginForm() {
   useEffect(() => {
     getCurrentUser()
       .then(() => {
-        // User is already signed in, redirect to home
         router.push("/");
       })
       .catch(() => {
-        // Not signed in, do nothing
+        // Not signed in
       });
   }, [router]);
 
@@ -36,10 +35,10 @@ export function LoginForm() {
   };
 
   return (
-    <div className="grid gap-6">
-      <Button 
-        variant="outline" 
-        className="w-full" 
+    <div className="grid gap-4">
+      <Button
+        variant="outline"
+        className="w-full h-11 rounded-full bg-white text-[#0c0e22] hover:bg-white/90 border-0 font-semibold shadow-lg"
         onClick={handleGoogleLogin}
         disabled={isLoading}
       >
@@ -62,25 +61,8 @@ export function LoginForm() {
           />
           <path d="M1 1h22v22H1z" fill="none" />
         </svg>
-        Sign in with Google
+        {isLoading ? "Signing in..." : "Continue with Google"}
       </Button>
-
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <span className="w-full border-t" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-card px-2 text-muted-foreground">
-            Or continue with email
-          </span>
-        </div>
-      </div>
-
-      <div className="grid gap-2 text-center text-sm">
-        <p className="text-muted-foreground">
-          Email login will be fully enabled once configured.
-        </p>
-      </div>
     </div>
   );
 }

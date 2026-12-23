@@ -1,9 +1,16 @@
 "use server";
 
 import { db, TABLE_NAME } from "@/lib/db";
-import { verifyToken } from "@/lib/auth-server";
-import { QueryCommand, PutCommand, DeleteCommand, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { verifyToken, verifyHouseholdMember, verifyHouseholdRole } from "@/lib/auth-server";
+import {
+  QueryCommand,
+  PutCommand,
+  DeleteCommand,
+  GetCommand,
+  UpdateCommand,
+  BatchWriteCommand,
+  TransactWriteCommand,
+} from "@aws-sdk/lib-dynamodb";
 import crypto from "node:crypto";
 
 /**
@@ -34,60 +41,84 @@ export async function getUserHouseholds(idToken: string) {
 }
 
 /**
- * Fetch Household metadata by ID.
+ * Lightweight invite preview for authenticated non-members.
+ * Returns only the household name — never leaks budgets, members, tags, or debts.
+ */
+export async function getHouseholdInviteInfo(idToken: string, householdId: string) {
+  await verifyToken(idToken);
+
+  const res = await db.send(
+    new GetCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: "METADATA",
+      },
+      ProjectionExpression: "id, #n",
+      ExpressionAttributeNames: { "#n": "name" },
+    })
+  );
+
+  if (!res.Item) return null;
+  return { id: res.Item.id, name: res.Item.name };
+}
+
+/**
+ * Fetch Household metadata by ID (Members only).
  */
 export async function getHousehold(idToken: string, householdId: string) {
   try {
-    await verifyToken(idToken); // verify caller
+    const user = await verifyToken(idToken);
+    await verifyHouseholdMember(user.userId, householdId);
 
-    const command = new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND SK = :sk",
-      ExpressionAttributeValues: {
-        ":pk": `HOUSEHOLD#${householdId}`,
-        ":sk": `METADATA`,
-      },
-      ConsistentRead: true,
-    });
+    const response = await db.send(
+      new QueryCommand({
+        TableName: TABLE_NAME,
+        KeyConditionExpression: "PK = :pk AND SK = :sk",
+        ExpressionAttributeValues: {
+          ":pk": `HOUSEHOLD#${householdId}`,
+          ":sk": `METADATA`,
+        },
+        ConsistentRead: true,
+      })
+    );
 
-    const response = await db.send(command);
     const metadata = response.Items?.[0] || null;
-
     if (!metadata) return null;
 
-    // Derive total budget from all members
-    const membersCommand = new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND begins_with(SK, :skPrefix)",
-      ExpressionAttributeValues: {
-        ":pk": `HOUSEHOLD#${householdId}`,
-        ":skPrefix": `MEMBER#`,
-      },
-    });
-    const membersResponse = await db.send(membersCommand);
+    const membersResponse = await db.send(
+      new QueryCommand({
+        TableName: TABLE_NAME,
+        KeyConditionExpression: "PK = :pk AND begins_with(SK, :skPrefix)",
+        ExpressionAttributeValues: {
+          ":pk": `HOUSEHOLD#${householdId}`,
+          ":skPrefix": `MEMBER#`,
+        },
+      })
+    );
     const members = membersResponse.Items || [];
-    
+
     const totalBudget = members.reduce((sum, member) => sum + (member.budget || 0), 0);
-    
+
     const overallIncreases: Record<string, number> = {};
     const allIncreaseMonths = new Set<string>();
-    members.forEach(m => {
+    members.forEach((m) => {
       if (m.budgetIncreases) {
-        Object.keys(m.budgetIncreases).forEach(month => allIncreaseMonths.add(month));
+        Object.keys(m.budgetIncreases).forEach((month) => allIncreaseMonths.add(month));
       }
     });
 
-    allIncreaseMonths.forEach(month => {
+    allIncreaseMonths.forEach((month) => {
       let sum = 0;
-      members.forEach(m => {
-        sum += (m.budgetIncreases?.[month] ?? 0);
+      members.forEach((m) => {
+        sum += m.budgetIncreases?.[month] ?? 0;
       });
       overallIncreases[month] = sum;
     });
 
     metadata.monthlyBudget = totalBudget;
     metadata.overallBudgetIncreases = overallIncreases;
-    
+
     return metadata;
   } catch (err) {
     return { error: "Unauthorized" } as any;
@@ -103,44 +134,45 @@ export async function createHousehold(idToken: string, name: string, budget: num
   const inviteCode = crypto.randomBytes(4).toString("hex").toUpperCase();
   const now = new Date().toISOString();
 
-  const command = new TransactWriteCommand({
-    TransactItems: [
-      {
-        Put: {
-          TableName: TABLE_NAME,
-          Item: {
-            PK: `HOUSEHOLD#${householdId}`,
-            SK: `METADATA`,
-            id: householdId,
-            name,
-            inviteCode,
-            currency: "INR",
-            createdAt: now,
-            updatedAt: now,
+  await db.send(
+    new TransactWriteCommand({
+      TransactItems: [
+        {
+          Put: {
+            TableName: TABLE_NAME,
+            Item: {
+              PK: `HOUSEHOLD#${householdId}`,
+              SK: `METADATA`,
+              id: householdId,
+              name,
+              inviteCode,
+              currency: "INR",
+              createdAt: now,
+              updatedAt: now,
+            },
           },
         },
-      },
-      {
-        Put: {
-          TableName: TABLE_NAME,
-          Item: {
-            PK: `HOUSEHOLD#${householdId}`,
-            SK: `MEMBER#${user.userId}`,
-            GSI1PK: `USER#${user.userId}`,
-            GSI1SK: `HOUSEHOLD#${householdId}`,
-            userId: user.userId,
-            userName: user.name || user.email,
-            householdId,
-            role: "OWNER",
-            budget,
-            joinedAt: now,
+        {
+          Put: {
+            TableName: TABLE_NAME,
+            Item: {
+              PK: `HOUSEHOLD#${householdId}`,
+              SK: `MEMBER#${user.userId}`,
+              GSI1PK: `USER#${user.userId}`,
+              GSI1SK: `HOUSEHOLD#${householdId}`,
+              userId: user.userId,
+              userName: user.name || user.email,
+              householdId,
+              role: "OWNER",
+              budget,
+              joinedAt: now,
+            },
           },
         },
-      },
-    ],
-  });
+      ],
+    })
+  );
 
-  await db.send(command);
   return householdId;
 }
 
@@ -149,61 +181,82 @@ export async function createHousehold(idToken: string, name: string, budget: num
  */
 export async function leaveHousehold(idToken: string, householdId: string) {
   const user = await verifyToken(idToken);
+  await verifyHouseholdMember(user.userId, householdId);
 
-  const command = new DeleteCommand({
-    TableName: TABLE_NAME,
-    Key: {
-      PK: `HOUSEHOLD#${householdId}`,
-      SK: `MEMBER#${user.userId}`,
-    },
-  });
+  await db.send(
+    new DeleteCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `MEMBER#${user.userId}`,
+      },
+    })
+  );
 
-  await db.send(command);
   return true;
 }
 
+async function batchDeleteKeys(keys: Array<{ PK: string; SK: string }>) {
+  const CHUNK_SIZE = 25;
+  for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+    const batch = keys.slice(i, i + CHUNK_SIZE).map((Key) => ({
+      DeleteRequest: { Key },
+    }));
+    await db.send(
+      new BatchWriteCommand({
+        RequestItems: {
+          [TABLE_NAME]: batch,
+        },
+      })
+    );
+  }
+}
+
+async function queryAllPartitionKeys(pk: string): Promise<Array<{ PK: string; SK: string }>> {
+  const keys: Array<{ PK: string; SK: string }> = [];
+  let lastKey: any = undefined;
+  do {
+    const res = await db.send(
+      new QueryCommand({
+        TableName: TABLE_NAME,
+        KeyConditionExpression: "PK = :pk",
+        ExpressionAttributeValues: { ":pk": pk },
+        ProjectionExpression: "PK, SK",
+        ExclusiveStartKey: lastKey,
+      })
+    );
+    for (const item of res.Items || []) {
+      keys.push({ PK: item.PK, SK: item.SK });
+    }
+    lastKey = res.LastEvaluatedKey;
+  } while (lastKey);
+  return keys;
+}
+
 /**
- * Delete a household completely (Owner only).
+ * Delete a household completely including all tag-partition items (Owner only).
  */
 export async function deleteHousehold(idToken: string, householdId: string) {
   const user = await verifyToken(idToken);
+  await verifyHouseholdRole(user.userId, householdId, ["OWNER"]);
 
-  // First verify user is OWNER
-  const membershipCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${user.userId}`,
-    },
-  });
-  
-  const membershipResponse = await db.send(membershipCommand);
-  if (!membershipResponse.Items || membershipResponse.Items.length === 0 || membershipResponse.Items[0].role !== "OWNER") {
-    throw new Error("Only the owner can delete the household");
-  }
-
-  // Fetch all items related to this household (Transactions, Members, Metadata)
-  const allItemsCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-    },
-  });
-
-  const allItems = await db.send(allItemsCommand);
-  if (!allItems.Items) return true;
-
-  // Delete them one by one (for production, use BatchWriteItem for efficiency)
-  for (const item of allItems.Items) {
-    await db.send(new DeleteCommand({
+  // Grab metadata tags first so we can clean up #TAG# partitions too
+  const metaRes = await db.send(
+    new GetCommand({
       TableName: TABLE_NAME,
-      Key: {
-        PK: item.PK,
-        SK: item.SK,
-      }
-    }));
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
+    })
+  );
+  const tags: string[] = metaRes.Item?.tags || [];
+
+  const mainKeys = await queryAllPartitionKeys(`HOUSEHOLD#${householdId}`);
+  const tagKeyLists = await Promise.all(
+    tags.map((tag) => queryAllPartitionKeys(`HOUSEHOLD#${householdId}#TAG#${tag}`))
+  );
+
+  const allKeys = [...mainKeys, ...tagKeyLists.flat()];
+  if (allKeys.length > 0) {
+    await batchDeleteKeys(allKeys);
   }
 
   return true;
@@ -216,30 +269,24 @@ export async function joinHousehold(idToken: string, householdId: string, budget
   const user = await verifyToken(idToken);
   const now = new Date().toISOString();
 
-  // Validate the household exists first
   const householdMeta = await db.send(
-    new QueryCommand({
+    new GetCommand({
       TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND SK = :sk",
-      ExpressionAttributeValues: {
-        ":pk": `HOUSEHOLD#${householdId}`,
-        ":sk": `METADATA`,
-      },
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
     })
   );
 
-  if (!householdMeta.Items || householdMeta.Items.length === 0) {
+  if (!householdMeta.Item) {
     throw new Error("Invalid invite link: Household does not exist");
   }
 
-  // Check if user is already a member
   const existingMember = await db.send(
     new GetCommand({
       TableName: TABLE_NAME,
       Key: {
         PK: `HOUSEHOLD#${householdId}`,
-        SK: `MEMBER#${user.userId}`
-      }
+        SK: `MEMBER#${user.userId}`,
+      },
     })
   );
 
@@ -247,7 +294,6 @@ export async function joinHousehold(idToken: string, householdId: string, budget
     throw new Error("You are already a member of this household.");
   }
 
-  // Add user to household
   await db.send(
     new PutCommand({
       TableName: TABLE_NAME,
@@ -265,151 +311,135 @@ export async function joinHousehold(idToken: string, householdId: string, budget
       },
     })
   );
-  
+
   return true;
 }
 
 /**
- * Fetch all members of a household.
+ * Fetch all members of a household (Members only).
  */
 export async function getHouseholdMembers(idToken: string, householdId: string) {
-  await verifyToken(idToken); // verify caller
+  const user = await verifyToken(idToken);
+  await verifyHouseholdMember(user.userId, householdId);
 
-  const command = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND begins_with(SK, :skPrefix)",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":skPrefix": `MEMBER#`,
-    },
-  });
+  const response = await db.send(
+    new QueryCommand({
+      TableName: TABLE_NAME,
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :skPrefix)",
+      ExpressionAttributeValues: {
+        ":pk": `HOUSEHOLD#${householdId}`,
+        ":skPrefix": `MEMBER#`,
+      },
+    })
+  );
 
-  const response = await db.send(command);
   return response.Items || [];
 }
 
 /**
- * Helper to verify caller is OWNER
+ * Update household name (Owner or Admin only).
  */
-async function verifyOwner(userId: string, householdId: string) {
-  const membershipCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${userId}`,
-    },
-  });
-  const res = await db.send(membershipCommand);
-  if (!res.Items || res.Items.length === 0 || res.Items[0].role !== "OWNER") {
-    throw new Error("Unauthorized: Only the owner can perform this action");
-  }
-}
-
-/**
- * Helper to verify caller is OWNER or ADMIN
- */
-async function verifyOwnerOrAdmin(userId: string, householdId: string) {
-  const membershipCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${userId}`,
-    },
-  });
-  const res = await db.send(membershipCommand);
-  if (!res.Items || res.Items.length === 0 || (res.Items[0].role !== "OWNER" && res.Items[0].role !== "ADMIN")) {
-    throw new Error("Unauthorized: Only an owner or admin can perform this action");
-  }
-}
-
-/**
- * Update household settings (Name, Budget). Owner or Admin only.
- */
-export async function updateHouseholdSettings(idToken: string, householdId: string, settings: { name: string }) {
+export async function updateHouseholdSettings(
+  idToken: string,
+  householdId: string,
+  settings: { name: string }
+) {
   const user = await verifyToken(idToken);
-  await verifyOwnerOrAdmin(user.userId, householdId);
-  
-    const command = new UpdateCommand({
+  await verifyHouseholdRole(user.userId, householdId, ["OWNER", "ADMIN"]);
+
+  await db.send(
+    new UpdateCommand({
       TableName: TABLE_NAME,
       Key: {
         PK: `HOUSEHOLD#${householdId}`,
         SK: `METADATA`,
       },
       UpdateExpression: "SET #n = :name, updatedAt = :updatedAt",
-      ExpressionAttributeNames: {
-        "#n": "name",
-      },
+      ExpressionAttributeNames: { "#n": "name" },
       ExpressionAttributeValues: {
         ":name": settings.name,
         ":updatedAt": new Date().toISOString(),
       },
-    });
+    })
+  );
 
-  await db.send(command);
   return true;
 }
 
 /**
- * Update household categories (Owner or Admin).
+ * Update household categories and fixedCategories atomically (Owner or Admin).
  */
-export async function updateHouseholdCategories(idToken: string, householdId: string, categories: string[]) {
+export async function updateHouseholdCategoryConfig(
+  idToken: string,
+  householdId: string,
+  config: { categories: string[]; fixedCategories: string[] }
+) {
   const user = await verifyToken(idToken);
-  await verifyOwnerOrAdmin(user.userId, householdId);
-  
-  const existingCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `METADATA`,
-    },
-  });
-  const existing = await db.send(existingCommand);
-  const metadata = existing.Items?.[0] || {};
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      ...metadata,
-      categories,
-      updatedAt: new Date().toISOString(),
-    },
-  });
+  await verifyHouseholdRole(user.userId, householdId, ["OWNER", "ADMIN"]);
 
-  await db.send(command);
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `METADATA`,
+      },
+      UpdateExpression:
+        "SET categories = :categories, fixedCategories = :fixedCategories, updatedAt = :updatedAt",
+      ExpressionAttributeValues: {
+        ":categories": config.categories,
+        ":fixedCategories": config.fixedCategories,
+        ":updatedAt": new Date().toISOString(),
+      },
+    })
+  );
+
   return true;
 }
 
-/**
- * Update household fixed categories (Owner or Admin).
- */
-export async function updateHouseholdFixedCategories(idToken: string, householdId: string, fixedCategories: string[]) {
+export async function updateHouseholdCategories(
+  idToken: string,
+  householdId: string,
+  categories: string[]
+) {
   const user = await verifyToken(idToken);
-  await verifyOwnerOrAdmin(user.userId, householdId);
-  
-  const existingCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `METADATA`,
-    },
-  });
-  const existing = await db.send(existingCommand);
-  const metadata = existing.Items?.[0] || {};
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      ...metadata,
-      fixedCategories,
-      updatedAt: new Date().toISOString(),
-    },
-  });
+  await verifyHouseholdRole(user.userId, householdId, ["OWNER", "ADMIN"]);
 
-  await db.send(command);
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
+      UpdateExpression: "SET categories = :categories, updatedAt = :updatedAt",
+      ExpressionAttributeValues: {
+        ":categories": categories,
+        ":updatedAt": new Date().toISOString(),
+      },
+    })
+  );
+
+  return true;
+}
+
+export async function updateHouseholdFixedCategories(
+  idToken: string,
+  householdId: string,
+  fixedCategories: string[]
+) {
+  const user = await verifyToken(idToken);
+  await verifyHouseholdRole(user.userId, householdId, ["OWNER", "ADMIN"]);
+
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
+      UpdateExpression: "SET fixedCategories = :fixedCategories, updatedAt = :updatedAt",
+      ExpressionAttributeValues: {
+        ":fixedCategories": fixedCategories,
+        ":updatedAt": new Date().toISOString(),
+      },
+    })
+  );
+
   return true;
 }
 
@@ -418,42 +448,47 @@ export async function updateHouseholdFixedCategories(idToken: string, householdI
  */
 export async function removeMember(idToken: string, householdId: string, targetUserId: string) {
   const user = await verifyToken(idToken);
-  await verifyOwner(user.userId, householdId);
+  await verifyHouseholdRole(user.userId, householdId, ["OWNER"]);
 
-  const command = new DeleteCommand({
-    TableName: TABLE_NAME,
-    Key: {
-      PK: `HOUSEHOLD#${householdId}`,
-      SK: `MEMBER#${targetUserId}`,
-    },
-  });
+  await db.send(
+    new DeleteCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `MEMBER#${targetUserId}`,
+      },
+    })
+  );
 
-  await db.send(command);
   return true;
 }
 
 /**
- * Change a member's role (Owner only).
+ * Change a member's role without overwriting profile/budget fields (Owner only).
  */
-export async function changeMemberRole(idToken: string, householdId: string, targetUserId: string, newRole: "OWNER" | "ADMIN" | "MEMBER") {
+export async function changeMemberRole(
+  idToken: string,
+  householdId: string,
+  targetUserId: string,
+  newRole: "OWNER" | "ADMIN" | "MEMBER"
+) {
   const user = await verifyToken(idToken);
-  await verifyOwner(user.userId, householdId);
+  await verifyHouseholdRole(user.userId, householdId, ["OWNER"]);
 
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      PK: `HOUSEHOLD#${householdId}`,
-      SK: `MEMBER#${targetUserId}`,
-      GSI1PK: `USER#${targetUserId}`,
-      GSI1SK: `HOUSEHOLD#${householdId}`,
-      userId: targetUserId,
-      householdId,
-      role: newRole,
-      joinedAt: new Date().toISOString(),
-    },
-  });
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `MEMBER#${targetUserId}`,
+      },
+      UpdateExpression: "SET #r = :role",
+      ExpressionAttributeNames: { "#r": "role" },
+      ExpressionAttributeValues: { ":role": newRole },
+      ConditionExpression: "attribute_exists(PK)",
+    })
+  );
 
-  await db.send(command);
   return true;
 }
 
@@ -462,88 +497,69 @@ export async function changeMemberRole(idToken: string, householdId: string, tar
  */
 export async function updateMemberBudget(idToken: string, householdId: string, budget: number) {
   const user = await verifyToken(idToken);
-  
-  // Need to read-modify-write since we don't want to overwrite other fields
-  const getCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${user.userId}`,
-    },
-  });
-  const existing = await db.send(getCommand);
-  if (!existing.Items || existing.Items.length === 0) throw new Error("Not a member");
+  await verifyHouseholdMember(user.userId, householdId);
 
-  const memberData = existing.Items[0];
-  memberData.budget = budget;
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: memberData,
-  });
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `MEMBER#${user.userId}`,
+      },
+      UpdateExpression: "SET budget = :budget",
+      ExpressionAttributeValues: { ":budget": budget },
+    })
+  );
 
-  await db.send(command);
   return true;
 }
 
 /**
  * Set a temporary budget increase for a specific month.
  */
-export async function updateMemberBudgetIncrease(idToken: string, householdId: string, increase: number, month: string) {
+export async function updateMemberBudgetIncrease(
+  idToken: string,
+  householdId: string,
+  increase: number,
+  month: string
+) {
   const user = await verifyToken(idToken);
-  
-  const getCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${user.userId}`,
-    },
-  });
-  const existing = await db.send(getCommand);
-  if (!existing.Items || existing.Items.length === 0) throw new Error("Not a member");
+  const memberData = await verifyHouseholdMember(user.userId, householdId);
 
-  const memberData = existing.Items[0];
   memberData.budgetIncreases = memberData.budgetIncreases || {};
   memberData.budgetIncreases[month] = increase;
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: memberData,
-  });
 
-  await db.send(command);
+  await db.send(
+    new PutCommand({
+      TableName: TABLE_NAME,
+      Item: memberData,
+    })
+  );
+
   return true;
 }
 
 /**
  * Clear a temporary budget increase for a specific month.
  */
-export async function clearMemberBudgetIncrease(idToken: string, householdId: string, month: string) {
+export async function clearMemberBudgetIncrease(
+  idToken: string,
+  householdId: string,
+  month: string
+) {
   const user = await verifyToken(idToken);
-  
-  const getCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${user.userId}`,
-    },
-  });
-  const existing = await db.send(getCommand);
-  if (!existing.Items || existing.Items.length === 0) throw new Error("Not a member");
+  const memberData = await verifyHouseholdMember(user.userId, householdId);
 
-  const memberData = existing.Items[0];
-  
-  if (memberData.budgetIncreases && memberData.budgetIncreases[month]) {
+  if (memberData.budgetIncreases && memberData.budgetIncreases[month] !== undefined) {
     delete memberData.budgetIncreases[month];
-    const command = new PutCommand({
-      TableName: TABLE_NAME,
-      Item: memberData,
-    });
-    await db.send(command);
+    await db.send(
+      new PutCommand({
+        TableName: TABLE_NAME,
+        Item: memberData,
+      })
+    );
   }
+
   return true;
 }
 
@@ -552,194 +568,159 @@ export async function clearMemberBudgetIncrease(idToken: string, householdId: st
  */
 export async function updateMemberName(idToken: string, householdId: string, userName: string) {
   const user = await verifyToken(idToken);
-  
-  const getCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${user.userId}`,
-    },
-  });
-  const existing = await db.send(getCommand);
-  if (!existing.Items || existing.Items.length === 0) throw new Error("Not a member");
+  await verifyHouseholdMember(user.userId, householdId);
 
-  const memberData = existing.Items[0];
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      ...memberData,
-      userName,
-    },
-  });
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `MEMBER#${user.userId}`,
+      },
+      UpdateExpression: "SET userName = :userName",
+      ExpressionAttributeValues: { ":userName": userName },
+    })
+  );
 
-  await db.send(command);
   return true;
 }
 
 /**
- * Update individual category-level budgets for a specific member
+ * Update individual category-level budgets for a specific member.
  */
-export async function updateCategoryBudgets(idToken: string, householdId: string, categoryBudgets: Record<string, number>) {
+export async function updateCategoryBudgets(
+  idToken: string,
+  householdId: string,
+  categoryBudgets: Record<string, number>
+) {
   const user = await verifyToken(idToken);
-  
-  const existingCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${user.userId}`,
-    },
-  });
-  const existing = await db.send(existingCommand);
-  if (!existing.Items || existing.Items.length === 0) throw new Error("Member not found");
+  await verifyHouseholdMember(user.userId, householdId);
 
-  const memberData = existing.Items[0];
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      ...memberData,
-      categoryBudgets,
-    },
-  });
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `MEMBER#${user.userId}`,
+      },
+      UpdateExpression: "SET categoryBudgets = :categoryBudgets",
+      ExpressionAttributeValues: { ":categoryBudgets": categoryBudgets },
+    })
+  );
 
-  await db.send(command);
   return true;
 }
 
 /**
- * Update savings goals and manual savings (Any Member).
+ * Update savings goals (Any Member).
  */
-export async function updateSavingsData(idToken: string, householdId: string, savingsGoals: any[]) {
+export async function updateSavingsData(
+  idToken: string,
+  householdId: string,
+  savingsGoals: any[]
+) {
   const user = await verifyToken(idToken);
-  
-  // Verify membership
-  const membershipCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `MEMBER#${user.userId}`,
-    },
-  });
-  const membershipRes = await db.send(membershipCommand);
-  if (!membershipRes.Items || membershipRes.Items.length === 0) {
-    throw new Error("Unauthorized: You must be a member of this household");
-  }
-  
-  const existingCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `METADATA`,
-    },
-    ConsistentRead: true,
-  });
-  const existing = await db.send(existingCommand);
-  const metadata = existing.Items?.[0] || {};
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      ...metadata,
-      savingsGoals,
-      updatedAt: new Date().toISOString(),
-    },
-  });
+  await verifyHouseholdMember(user.userId, householdId);
 
-  await db.send(command);
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `METADATA`,
+      },
+      UpdateExpression: "SET savingsGoals = :savingsGoals, updatedAt = :updatedAt",
+      ExpressionAttributeValues: {
+        ":savingsGoals": savingsGoals,
+        ":updatedAt": new Date().toISOString(),
+      },
+    })
+  );
+
   return true;
 }
 
 /**
- * Add a new tag to the household metadata
+ * Add a new tag to the household metadata (Any Member).
  */
 export async function addHouseholdTag(idToken: string, householdId: string, tag: string) {
-  await verifyToken(idToken);
-  
-  const existingCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `METADATA`,
-    },
-  });
-  const existing = await db.send(existingCommand);
-  const metadata = existing.Items?.[0] || {};
-  const currentTags = metadata.tags || [];
-  
+  const user = await verifyToken(idToken);
+  await verifyHouseholdMember(user.userId, householdId);
+
+  const existing = await db.send(
+    new GetCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
+      ConsistentRead: true,
+    })
+  );
+  const currentTags: string[] = existing.Item?.tags || [];
   if (currentTags.includes(tag)) return true;
 
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      ...metadata,
-      tags: [...currentTags, tag],
-    },
-  });
-  await db.send(command);
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
+      UpdateExpression: "SET tags = :tags, updatedAt = :updatedAt",
+      ExpressionAttributeValues: {
+        ":tags": [...currentTags, tag],
+        ":updatedAt": new Date().toISOString(),
+      },
+    })
+  );
+
   return true;
 }
 
 /**
- * Delete a tag from the household metadata
+ * Delete a tag from the household metadata (Owner or Admin).
  */
 export async function deleteHouseholdTag(idToken: string, householdId: string, tag: string) {
   const user = await verifyToken(idToken);
-  await verifyOwnerOrAdmin(user.userId, householdId);
-  
-  const existingCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `METADATA`,
-    },
-  });
-  const existing = await db.send(existingCommand);
-  const metadata = existing.Items?.[0] || {};
-  const currentTags = metadata.tags || [];
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      ...metadata,
-      tags: currentTags.filter((t: string) => t !== tag),
-    },
-  });
-  await db.send(command);
+  await verifyHouseholdRole(user.userId, householdId, ["OWNER", "ADMIN"]);
+
+  const existing = await db.send(
+    new GetCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
+      ConsistentRead: true,
+    })
+  );
+  const currentTags: string[] = existing.Item?.tags || [];
+
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
+      UpdateExpression: "SET tags = :tags, updatedAt = :updatedAt",
+      ExpressionAttributeValues: {
+        ":tags": currentTags.filter((t) => t !== tag),
+        ":updatedAt": new Date().toISOString(),
+      },
+    })
+  );
+
   return true;
 }
 
 export async function updateHouseholdDebts(idToken: string, householdId: string, debts: any[]) {
   const user = await verifyToken(idToken);
-  
-  const existingCommand = new QueryCommand({
-    TableName: TABLE_NAME,
-    KeyConditionExpression: "PK = :pk AND SK = :sk",
-    ExpressionAttributeValues: {
-      ":pk": `HOUSEHOLD#${householdId}`,
-      ":sk": `METADATA`,
-    },
-  });
-  
-  const existing = await db.send(existingCommand);
-  if (!existing.Items || existing.Items.length === 0) throw new Error("Household not found");
+  await verifyHouseholdMember(user.userId, householdId);
 
-  const metadata = existing.Items[0];
-  
-  const command = new PutCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      ...metadata,
-      debts,
-    },
-  });
+  await db.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: {
+        PK: `HOUSEHOLD#${householdId}`,
+        SK: `METADATA`,
+      },
+      UpdateExpression: "SET debts = :debts, updatedAt = :updatedAt",
+      ExpressionAttributeValues: {
+        ":debts": debts,
+        ":updatedAt": new Date().toISOString(),
+      },
+    })
+  );
 
-  await db.send(command);
   return true;
 }

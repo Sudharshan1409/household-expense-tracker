@@ -27,6 +27,7 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
   const [category, setCategory] = useState("Utilities");
   const [transactionType, setTransactionType] = useState<"EXPENSE" | "INCOME">("EXPENSE");
   const [linkedDebtId, setLinkedDebtId] = useState("");
+  const [dueDay, setDueDay] = useState("");
   
   const [isShared, setIsShared] = useState(false);
   const [splitType, setSplitType] = useState<"EQUAL" | "PERCENTAGE" | "EXACT">("EQUAL");
@@ -70,6 +71,7 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
         setSplits(existingTemplate.splits || {});
         setTags(existingTemplate.tags || []);
         setLinkedDebtId(existingTemplate.linkedDebtId || "");
+        setDueDay(existingTemplate.dueDay ? String(existingTemplate.dueDay) : "");
         setTagInput("");
       } else {
         setDescription("");
@@ -81,6 +83,7 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
         setSplits({});
         setTags([]);
         setLinkedDebtId("");
+        setDueDay("");
         setTagInput("");
       }
     }
@@ -122,6 +125,8 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
       const token = session.tokens?.idToken?.toString();
       if (!token) throw new Error("Not authenticated");
 
+      const parsedDueDay = dueDay ? Math.min(31, Math.max(1, parseInt(dueDay, 10))) : undefined;
+
       const data = {
         amount: totalAmount,
         description,
@@ -132,6 +137,8 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
         splits: (transactionType === "EXPENSE" && isShared) ? splits : {},
         tags,
         linkedDebtId: (transactionType === "EXPENSE" && category.toLowerCase() === "loan" && linkedDebtId) ? linkedDebtId : undefined,
+        dueDay: parsedDueDay && !Number.isNaN(parsedDueDay) ? parsedDueDay : undefined,
+        lastPaidMonth: existingTemplate?.lastPaidMonth,
       };
 
       const existingHouseholdTags = activeHousehold?.metadata?.tags || [];
@@ -158,8 +165,8 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-lg rounded-xl bg-background p-6 shadow-lg relative flex flex-col max-h-[90vh] animate-spring-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 animate-in fade-in duration-200">
+      <div className="w-full max-w-lg rounded-[26px] border border-white/14 bg-[#111329]/95 p-6 shadow-[0_24px_80px_rgba(0,0,0,0.8)] relative flex flex-col max-h-[90vh] animate-spring-in text-white">
         <button 
           onClick={onClose}
           className="absolute right-4 top-4 rounded-full p-2 hover:bg-muted transition-colors z-10"
@@ -205,17 +212,31 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
             />
           </div>
           
-          <div className="space-y-2">
-            <label className="text-sm font-medium">Amount</label>
-            <input
-              type="number"
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              placeholder="0.00"
-              required
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Amount</label>
+              <input
+                type="number"
+                step="0.01"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                placeholder="0.00"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Due Day (1–31, optional)</label>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={dueDay}
+                onChange={(e) => setDueDay(e.target.value)}
+                className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                placeholder="e.g. 5"
+              />
+            </div>
           </div>
 
           <div className="space-y-2">

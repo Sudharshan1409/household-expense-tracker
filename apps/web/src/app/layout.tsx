@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { HouseholdProvider } from "@/components/providers/household-provider";
 import { PullToRefreshWrapper } from "@/components/ui/pull-to-refresh";
 import { ChatBubble } from "@/components/ui/chat-bubble";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -70,6 +71,7 @@ export default function RootLayout({
                     </main>
                     <BottomNav />
                   </div>
+                  <OfflineBanner />
                   <ChatBubble />
                 </HouseholdProvider>
               </AuthGuard>

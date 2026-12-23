@@ -17,8 +17,7 @@ const google = createGoogleGenerativeAI({
 
 export async function POST(req: Request) {
   const body = await req.json();
-  console.log('Incoming body to /api/chat:', typeof body, body);
-  
+
   const messages: UIMessage[] = body.messages || (body.data && body.data.messages) || [];
   const householdId = body.data?.householdId || body.householdId;
   const authHeader = req.headers.get('authorization');
@@ -97,7 +96,6 @@ If the user asks for a "chart", "graph", or "visual trend" of their spending/inc
           inputSchema: z.object({}),
           execute: async () => {
             try {
-              console.log("Calling getMonthlySummaries with idToken:", !!idToken, "householdId:", householdId);
               return await getMonthlySummaries(idToken, householdId);
             } catch (err: any) {
               console.error("Error in getMonthlySummaries:", err);

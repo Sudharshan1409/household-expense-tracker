@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useHousehold } from "@/components/providers/household-provider";
 import { HouseholdSwitcher } from "@/components/household/household-switcher";
 import { Button } from "@/components/ui/button";
 import { PageLoader } from "@/components/ui/page-loader";
-import { Repeat, Plus, Play, Trash2, Edit2, MoreHorizontal } from "lucide-react";
+import { Repeat, Plus, Play, Trash2, Edit2, MoreHorizontal, CheckCircle2, CalendarClock } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,15 +21,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
-import { getTemplates, deleteTemplate } from "@/actions/recurring";
-import { addHouseholdTag } from "@/actions/household";
-import { createTransaction } from "@/actions/transaction";
+import { getTemplates, deleteTemplate, markTemplatePaid } from "@/actions/recurring";
 import { TemplateModal } from "@/components/recurring/recurring-modal";
 import { AddExpenseModal } from "@/components/transactions/add-expense-modal";
+import { getCategoryStyle } from "@/lib/category-style";
+import { getISTMonthString, formatINR } from "@/lib/format";
 import { toast } from "sonner";
 import { fetchAuthSession } from "aws-amplify/auth";
 
@@ -39,18 +38,16 @@ export default function RecurringPage() {
     getTemplates,
     activeHousehold?.householdId
   );
-  
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<any>(null);
   const [templateToDelete, setTemplateToDelete] = useState<any>(null);
   const [postModalData, setPostModalData] = useState<any>(null);
 
+  const currentMonth = getISTMonthString();
+
   const loadTemplates = () => {
     mutateTemplates();
-  };
-
-  const handlePostNow = (template: any) => {
-    setPostModalData(template);
   };
 
   const handleDelete = async (templateId: string) => {
@@ -60,97 +57,155 @@ export default function RecurringPage() {
       const token = session.tokens?.idToken?.toString();
       if (token) {
         await deleteTemplate(token, activeHousehold.householdId, templateId);
-        toast("Template deleted successfully.");
+        toast.success("Template deleted successfully.");
         loadTemplates();
       }
     } catch (e) {
       console.error(e);
-      toast("Failed to delete template.");
+      toast.error("Failed to delete template.");
     } finally {
       setTemplateToDelete(null);
     }
   };
 
+  const openExpenseTemplates = templates.filter(
+    (t: any) => t.transactionType !== "INCOME" && t.lastPaidMonth !== currentMonth
+  );
+  const totalStillDue = openExpenseTemplates.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <h1 className="text-3xl font-bold tracking-tight">Recurring Expenses</h1>
-          <p className="text-muted-foreground">
-            Manage your smart templates for subscriptions and bills.
+          <h1 className="text-3xl font-bold tracking-tight text-white">Bills & Recurring</h1>
+          <p className="text-white/60 text-sm">
+            Track monthly bills, due dates, and one-tap recurring entries.
           </p>
         </div>
         <div className="flex items-center gap-3">
           <HouseholdSwitcher />
+          <Button
+            onClick={() => {
+              setEditingTemplate(null);
+              setIsModalOpen(true);
+            }}
+            className="rounded-full bg-white text-[#0c0e22] hover:bg-white/90 font-semibold"
+          >
+            <Plus className="mr-1.5 h-4 w-4" />
+            New Bill
+          </Button>
         </div>
       </div>
 
-      <div className="flex justify-end">
-        <Button onClick={() => { setEditingTemplate(null); setIsModalOpen(true); }}>
-          <Plus className="mr-2 h-4 w-4" />
-          New Template
-        </Button>
-      </div>
+      {/* Cobalt Summary Card */}
+      {templates.length > 0 && (
+        <div className="hero-cobalt rounded-[28px] p-5 sm:p-6 text-white">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm text-blue-100/80">
+                <CalendarClock className="h-4 w-4" />
+                <span>Still to pay in {currentMonth}</span>
+              </div>
+              <div className="text-3xl sm:text-4xl font-bold tabular-nums">{formatINR(totalStillDue)}</div>
+            </div>
+            <span className={`rounded-full px-3.5 py-1 text-xs font-semibold ${openExpenseTemplates.length === 0 ? "status-lime" : "status-amber"}`}>
+              {openExpenseTemplates.length === 0 ? "All caught up" : `${openExpenseTemplates.length} open`}
+            </span>
+          </div>
+        </div>
+      )}
 
-      <div className="rounded-xl border bg-card shadow-sm p-6">
-        <div className="space-y-4">
+      <div className="glass-card rounded-[28px] p-4 sm:p-6">
+        <div className="space-y-3">
           {isHouseholdLoading || isLoading ? (
-            <PageLoader title="Loading recurring expenses..." />
+            <PageLoader title="Loading recurring bills..." />
           ) : templates.length === 0 ? (
-             <EmptyState
-              icon={<Repeat className="h-10 w-10 text-muted-foreground" />}
-              title="No templates yet"
-              description="Create recurring templates for things like rent and utilities."
+            <EmptyState
+              icon={<Repeat className="h-10 w-10 text-indigo-300" />}
+              title="No recurring bills yet"
+              description="Create templates for rent, utilities, EMI, and subscriptions."
             />
           ) : (
-            templates.map((tpl) => (
-              <div key={tpl.id} className="flex flex-col sm:flex-row sm:items-center justify-between border-b pb-4 last:border-0 last:pb-0 gap-4">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 bg-muted rounded-full shrink-0">
-                    <Repeat className="h-5 w-5 text-primary" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-semibold truncate">{tpl.description}</h3>
-                    <p className="text-sm text-muted-foreground truncate">
-                      ₹{tpl.amount} • {tpl.category} • <span className={tpl.transactionType === "INCOME" ? "text-emerald-500" : ""}>{tpl.transactionType || "EXPENSE"}</span>
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 self-end sm:self-auto w-full sm:w-auto justify-end mt-2 sm:mt-0">
-                  <Button variant="outline" size="sm" onClick={() => handlePostNow(tpl)}>
-                    <Play className="mr-2 h-4 w-4" />
-                    Post Now
-                  </Button>
+            templates.map((tpl: any) => {
+              const isPaid = tpl.lastPaidMonth === currentMonth;
+              const isIncome = tpl.transactionType === "INCOME";
+              const style = getCategoryStyle(isIncome ? "Income" : tpl.category);
+              const Icon = style.icon;
 
-                  <DropdownMenu>
-                    <DropdownMenuTrigger className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground h-9 w-9">
-                      <MoreHorizontal className="h-4 w-4" />
-                      <span className="sr-only">Open menu</span>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => { setEditingTemplate(tpl); setIsModalOpen(true); }}>
-                        <Edit2 className="mr-2 h-4 w-4" />
-                        Edit Template
-                      </DropdownMenuItem>
-                      <DropdownMenuItem 
-                        onClick={() => setTemplateToDelete(tpl)}
-                        className="text-destructive focus:text-destructive focus:bg-destructive/10"
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Delete Template
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+              return (
+                <div
+                  key={tpl.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-white/[0.045] hover:bg-white/[0.08] p-4 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+                      style={{ backgroundColor: style.bg, color: style.text }}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-semibold text-white truncate">{tpl.description}</h3>
+                        {isPaid && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 px-2 py-0.5 text-[10px] font-semibold">
+                            <CheckCircle2 className="h-3 w-3" /> Paid
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-white/55 truncate mt-0.5 tabular-nums">
+                        {formatINR(Number(tpl.amount || 0))} • {tpl.category}
+                        {tpl.dueDay ? ` • Due day ${tpl.dueDay}` : ""}
+                        {isIncome ? " • Income" : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 self-end sm:self-auto">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full border-white/14 bg-white/[0.08] hover:bg-white/[0.14] text-white"
+                      onClick={() => setPostModalData(tpl)}
+                    >
+                      <Play className="mr-1.5 h-3.5 w-3.5" />
+                      {isPaid ? "Post Again" : "Post & Mark Paid"}
+                    </Button>
+
+                    <DropdownMenu>
+                      <DropdownMenuTrigger className="inline-flex items-center justify-center rounded-full hover:bg-white/10 text-white/75 h-9 w-9">
+                        <MoreHorizontal className="h-4 w-4" />
+                        <span className="sr-only">Open menu</span>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onClick={() => {
+                            setEditingTemplate(tpl);
+                            setIsModalOpen(true);
+                          }}
+                        >
+                          <Edit2 className="mr-2 h-4 w-4" />
+                          Edit Template
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => setTemplateToDelete(tpl)}
+                          className="text-destructive focus:text-destructive"
+                        >
+                          <Trash2 className="mr-2 h-4 w-4" />
+                          Delete Template
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
 
-      <TemplateModal 
-        isOpen={isModalOpen} 
-        onClose={() => setIsModalOpen(false)} 
+      <TemplateModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
         householdId={activeHousehold?.householdId || ""}
         onSuccess={loadTemplates}
         existingTemplate={editingTemplate}
@@ -161,40 +216,60 @@ export default function RecurringPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Template?</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete <strong>{templateToDelete?.description}</strong>? Future transactions will not be automatically generated.
+              Are you sure you want to delete <strong>{templateToDelete?.description}</strong>?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction 
-              onClick={() => templateToDelete && handleDelete(templateToDelete.id)} 
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            <AlertDialogAction
+              onClick={() => templateToDelete && handleDelete(templateToDelete.id)}
+              className="bg-destructive text-white hover:bg-destructive/90"
             >
               Delete Template
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
       <AddExpenseModal
         isOpen={!!postModalData}
         onClose={() => setPostModalData(null)}
         householdId={activeHousehold?.householdId || ""}
         currentUserId={currentUserId || undefined}
-        onSuccess={() => {
+        onSuccess={async () => {
+          if (postModalData?.id && activeHousehold?.householdId) {
+            try {
+              const session = await fetchAuthSession();
+              const token = session.tokens?.idToken?.toString();
+              if (token) {
+                await markTemplatePaid(token, activeHousehold.householdId, postModalData.id, currentMonth);
+                mutateTemplates();
+              }
+            } catch (e) {
+              console.error("Failed to mark template paid:", e);
+            }
+          }
           setPostModalData(null);
-          // Optional: redirect to transactions or load templates? The expense is now added.
         }}
-        initialData={postModalData ? {
-          amount: postModalData.amount,
-          description: postModalData.description,
-          category: postModalData.transactionType === "INCOME" ? "Income" : postModalData.category,
-          transactionType: postModalData.transactionType || "EXPENSE",
-          isShared: postModalData.isShared || false,
-          splitType: postModalData.isShared ? (postModalData.splitType || "NONE") : "NONE",
-          splits: postModalData.isShared ? (postModalData.splits || {}) : (currentUserId ? { [currentUserId]: postModalData.amount } : {}),
-          tags: postModalData.tags || [],
-          linkedDebtId: postModalData.linkedDebtId,
-        } : null}
+        initialData={
+          postModalData
+            ? {
+                amount: postModalData.amount,
+                description: postModalData.description,
+                category: postModalData.transactionType === "INCOME" ? "Income" : postModalData.category,
+                transactionType: postModalData.transactionType || "EXPENSE",
+                isShared: postModalData.isShared || false,
+                splitType: postModalData.isShared ? postModalData.splitType || "NONE" : "NONE",
+                splits: postModalData.isShared
+                  ? postModalData.splits || {}
+                  : currentUserId
+                    ? { [currentUserId]: postModalData.amount }
+                    : {},
+                tags: postModalData.tags || [],
+                linkedDebtId: postModalData.linkedDebtId,
+              }
+            : null
+        }
       />
     </div>
   );

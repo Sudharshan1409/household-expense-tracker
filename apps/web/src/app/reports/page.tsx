@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { KPICard } from "@/components/ui/kpi-card";
 import { PageLoader } from "@/components/ui/page-loader";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
-import { getRecentTransactions } from "@/actions/transaction";
+import { getRecentTransactions, getMonthlySummaries } from "@/actions/transaction";
 import { getHouseholdMembers } from "@/actions/household";
+import { getISTMonthString, escapeCSVField, formatINR } from "@/lib/format";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend, LineChart, Line, XAxis, YAxis, CartesianGrid, BarChart, Bar } from "recharts";
 import { MonthPicker } from "@/components/ui/month-picker";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -26,63 +27,96 @@ const COLORS = ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#ec4899'
 export default function ReportsPage() {
   const { activeHousehold, isLoading: isHouseholdLoading, currentUserId } = useHousehold();
   
-  const getISTMonthString = () => {
-    const now = new Date();
-    now.setHours(now.getHours() + 5);
-    now.setMinutes(now.getMinutes() + 30);
-    return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  };
   const [selectedMonth, setSelectedMonth] = useState<string>(getISTMonthString());
   const [viewMode, setViewMode] = useState<"individual" | "household">("individual");
   const [spendType, setSpendType] = useState<"all" | "variable">("variable");
 
+  const getExportRows = () => {
+    const isInd = viewMode === "individual";
+    return transactions
+      .map((t: any) => {
+        const isInc = t.transactionType === "INCOME";
+        const share = isInd
+          ? isInc
+            ? t.splits?.[currentUserId || ""] ?? (t.paidBy === currentUserId ? t.amount : 0)
+            : t.isShared
+              ? t.splits?.[currentUserId || ""] || 0
+              : t.paidBy === currentUserId
+                ? t.amount
+                : 0
+          : t.amount;
+        if (isInd && Number(share || 0) <= 0) return null;
+        return {
+          Date: format(new Date(t.date || t.createdAt), "dd/MM/yyyy"),
+          Description: t.description,
+          Category: t.category,
+          Amount: Number(share || 0),
+          "Paid By": members.find((m: any) => m.userId === t.paidBy)?.userName || "Unknown",
+          Type: t.transactionType || "EXPENSE",
+        };
+      })
+      .filter(Boolean) as Array<{
+      Date: string;
+      Description: string;
+      Category: string;
+      Amount: number;
+      "Paid By": string;
+      Type: string;
+    }>;
+  };
+
   const handleExportCSV = () => {
-    if (transactions.length === 0) return;
+    const rows = getExportRows();
+    if (rows.length === 0) return;
     const headers = ["Date", "Description", "Category", "Amount", "Paid By", "Type"];
     const csvContent = [
       headers.join(","),
-      ...transactions.map(t => {
-        const payer = members.find(m => m.userId === t.paidBy)?.userName || "Unknown";
-        return `${format(new Date(t.date || t.createdAt), "dd/MM/yyyy")},"${t.description}",${t.category},${t.amount},"${payer}",${t.transactionType || "EXPENSE"}`;
-      })
+      ...rows.map((r) =>
+        [
+          escapeCSVField(r.Date),
+          escapeCSVField(r.Description),
+          escapeCSVField(r.Category),
+          r.Amount,
+          escapeCSVField(r["Paid By"]),
+          escapeCSVField(r.Type),
+        ].join(",")
+      ),
     ].join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `transactions_${selectedMonth}.csv`;
+    link.download = `transactions_${viewMode}_${selectedMonth}.csv`;
     link.click();
   };
 
   const handleExportExcel = () => {
-    if (transactions.length === 0) return;
-    const data = transactions.map(t => ({
-      Date: format(new Date(t.date || t.createdAt), "dd/MM/yyyy"),
-      Description: t.description,
-      Category: t.category,
-      Amount: t.amount,
-      "Paid By": members.find(m => m.userId === t.paidBy)?.userName || "Unknown",
-      Type: t.transactionType || "EXPENSE"
-    }));
-    const worksheet = XLSX.utils.json_to_sheet(data);
+    const rows = getExportRows();
+    if (rows.length === 0) return;
+    const worksheet = XLSX.utils.json_to_sheet(rows);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Transactions");
-    XLSX.writeFile(workbook, `transactions_${selectedMonth}.xlsx`);
+    XLSX.writeFile(workbook, `transactions_${viewMode}_${selectedMonth}.xlsx`);
   };
 
   const handleExportPDF = () => {
-    if (transactions.length === 0) return;
+    const rows = getExportRows();
+    if (rows.length === 0) return;
     const doc = new jsPDF();
-    doc.text(`Household Transactions - ${selectedMonth}`, 14, 15);
-    
+    doc.text(
+      `${viewMode === "individual" ? "Personal Share" : "Household"} Transactions - ${selectedMonth}`,
+      14,
+      15
+    );
+
     const tableColumn = ["Date", "Description", "Category", "Amount", "Paid By", "Type"];
-    const tableRows = transactions.map(t => [
-      format(new Date(t.date || t.createdAt), "dd/MM/yyyy"),
-      t.description,
-      t.category,
-      t.amount.toString(),
-      members.find(m => m.userId === t.paidBy)?.userName || "Unknown",
-      t.transactionType || "EXPENSE"
+    const tableRows = rows.map((r) => [
+      r.Date,
+      r.Description,
+      r.Category,
+      r.Amount.toString(),
+      r["Paid By"],
+      r.Type,
     ]);
 
     autoTable(doc, {
@@ -90,8 +124,8 @@ export default function ReportsPage() {
       body: tableRows,
       startY: 20,
     });
-    
-    doc.save(`transactions_${selectedMonth}.pdf`);
+
+    doc.save(`transactions_${viewMode}_${selectedMonth}.pdf`);
   };
 
   const [year, month] = selectedMonth.split("-").map(Number);
@@ -116,6 +150,11 @@ export default function ReportsPage() {
     activeHousehold?.householdId
   );
 
+  const { data: summaries = [] } = useAuthSWR(
+    getMonthlySummaries,
+    activeHousehold?.householdId
+  );
+
   const isLoading = isTxLoading || isMembersLoading;
 
   const getMemberName = (id: string) => {
@@ -125,7 +164,7 @@ export default function ReportsPage() {
   };
 
   if (isHouseholdLoading) {
-    return <div className="animate-pulse space-y-6"><div className="h-10 w-1/3 bg-muted rounded" /><div className="h-32 bg-muted rounded-xl" /></div>;
+    return <PageLoader title="Loading reports..." />;
   }
 
   // --- Data Crunching ---
@@ -206,6 +245,53 @@ export default function ReportsPage() {
     .sort(([, a], [, b]) => (b as number) - (a as number))
     .slice(0, 10) // Top 10 tags
     .map(([name, value]) => ({ name: `#${name}`, value }));
+
+  // 5. 6-Month In vs Out + Net Worth (from MONTHLY_SUMMARY & debts)
+  const sixMonthData = [...summaries]
+    .sort((a: any, b: any) => String(a.month).localeCompare(String(b.month)))
+    .slice(-6)
+    .map((s: any) => {
+      let income = 0;
+      let spend = 0;
+      const users = s.users || {};
+      if (viewMode === "individual") {
+        income = Number(users[currentUserId || ""]?.income || 0);
+        spend = Number(users[currentUserId || ""]?.spend || 0);
+      } else {
+        Object.values(users).forEach((u: any) => {
+          income += Number(u?.income || 0);
+          spend += Number(u?.spend || 0);
+        });
+      }
+      return {
+        month: s.month,
+        label: format(new Date(`${s.month}-01T00:00:00`), "MMM"),
+        Income: Math.round(income),
+        Spend: Math.round(spend),
+        Kept: Math.round(income - spend),
+      };
+    });
+
+  const allTimeSaved = summaries.reduce((sum: number, s: any) => {
+    const users = s.users || {};
+    if (viewMode === "individual") {
+      const u = users[currentUserId || ""] || { income: 0, spend: 0 };
+      return sum + (Number(u.income || 0) - Number(u.spend || 0));
+    }
+    return (
+      sum +
+      Object.values(users).reduce(
+        (acc: number, u: any) => acc + (Number(u?.income || 0) - Number(u?.spend || 0)),
+        0
+      )
+    );
+  }, 0);
+
+  const totalDebtOriginal = (activeHousehold?.metadata?.debts || []).reduce(
+    (sum: number, d: any) => sum + Number(d.originalBalance || 0),
+    0
+  );
+  const netWorthEstimate = allTimeSaved - totalDebtOriginal;
 
   // Custom Tooltip Formatter
   const CustomTooltip = ({ active, payload, label }: any) => {
@@ -343,7 +429,7 @@ export default function ReportsPage() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-50px" }}
             transition={{ duration: 0.5, ease: "easeOut" }}
-            className="rounded-2xl border bg-card text-card-foreground shadow-sm overflow-hidden"
+            className="hero-cobalt rounded-[28px] text-white overflow-hidden"
           >
             <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border">
               <div className="p-6 flex flex-col justify-center space-y-2 hover:-translate-y-1 transition-all duration-300">
@@ -418,7 +504,7 @@ export default function ReportsPage() {
           >
             
             {/* Category Pie Chart */}
-            <div className="rounded-xl border bg-card p-6 shadow-sm flex flex-col items-center">
+            <div className="glass-card rounded-[28px] p-6 flex flex-col items-center">
               <div className="flex items-center gap-2 self-start mb-4">
                 <TrendingUp className="h-5 w-5 text-primary" />
                 <h2 className="text-xl font-semibold tracking-tight">By Category</h2>
@@ -456,7 +542,7 @@ export default function ReportsPage() {
             </div>
 
             {/* Member Pie Chart */}
-            <div className="rounded-xl border bg-card p-6 shadow-sm flex flex-col items-center">
+            <div className="glass-card rounded-[28px] p-6 flex flex-col items-center">
               <div className="flex items-center gap-2 self-start mb-4">
                 <Users className="h-5 w-5 text-primary" />
                 <h2 className="text-xl font-semibold tracking-tight">By Member (Who Paid)</h2>
@@ -500,7 +586,7 @@ export default function ReportsPage() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-50px" }}
             transition={{ duration: 0.5, delay: 0.2, ease: "easeOut" }}
-            className="rounded-xl border bg-card p-6 shadow-sm"
+            className="hero-plum rounded-[28px] p-6 text-white"
           >
             <div className="flex items-center gap-2 mb-6">
               <Calendar className="h-5 w-5 text-primary" />
@@ -549,7 +635,7 @@ export default function ReportsPage() {
             className="grid gap-6 md:grid-cols-2"
           >
             {/* Income vs Expenses Bar Chart */}
-            <div className="rounded-xl border bg-card p-6 shadow-sm">
+            <div className="glass-card rounded-[28px] p-6">
               <div className="flex items-center gap-2 mb-6">
                 <Scale className="h-5 w-5 text-primary" />
                 <h2 className="text-xl font-semibold tracking-tight">Income vs Expenses</h2>
@@ -584,7 +670,7 @@ export default function ReportsPage() {
             </div>
 
             {/* Top Tags Bar Chart */}
-            <div className="rounded-xl border bg-card p-6 shadow-sm">
+            <div className="glass-card rounded-[28px] p-6">
               <div className="flex items-center gap-2 mb-6">
                 <Tag className="h-5 w-5 text-primary" />
                 <h2 className="text-xl font-semibold tracking-tight">Spending by Tags (Top 10)</h2>
@@ -621,6 +707,103 @@ export default function ReportsPage() {
               </div>
             </div>
           </motion.div>
+
+          {/* 6-Month In vs Out + Clickable Month Table + Net Worth */}
+          {sixMonthData.length > 0 && (
+            <div className="grid gap-6 lg:grid-cols-3">
+              <div className="hero-violet rounded-[28px] p-6 text-white lg:col-span-2 space-y-4">
+                <div className="relative z-10 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-xl font-semibold">6-Month In vs Out</h2>
+                    <p className="text-xs text-violet-100/70">Click any month in the table to jump straight to it</p>
+                  </div>
+                  <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+                    {sixMonthData.length} mo
+                  </span>
+                </div>
+                <div className="relative z-10 h-[240px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={sixMonthData} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.1)" />
+                      <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: "rgba(255,255,255,0.75)" }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: "rgba(255,255,255,0.55)" }} tickFormatter={(v) => `₹${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "rgba(18, 14, 42, 0.94)",
+                          borderColor: "rgba(255,255,255,0.16)",
+                          borderRadius: "12px",
+                          color: "#fff",
+                          fontSize: "12px",
+                        }}
+                        formatter={(val: any, name: any) => [formatINR(Number(val || 0)), name]}
+                      />
+                      <Legend wrapperStyle={{ fontSize: "12px" }} />
+                      <Bar dataKey="Income" fill="#34d399" radius={[6, 6, 0, 0]} maxBarSize={26} />
+                      <Bar dataKey="Spend" fill="#fda4af" radius={[6, 6, 0, 0]} maxBarSize={26} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="hero-emerald rounded-[28px] p-6 text-white flex flex-col justify-between gap-4">
+                <div className="relative z-10 space-y-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-emerald-100/75">
+                    Own &amp; Owe (Est.)
+                  </span>
+                  <div className="text-3xl sm:text-4xl font-bold tabular-nums">
+                    {netWorthEstimate < 0 ? "-" : ""}
+                    {formatINR(Math.abs(netWorthEstimate))}
+                  </div>
+                  <p className="text-xs text-emerald-100/70">
+                    All-time tracked savings minus tracked loan balances
+                  </p>
+                </div>
+                <div className="relative z-10 space-y-2 border-t border-white/15 pt-3 text-sm tabular-nums">
+                  <div className="flex justify-between">
+                    <span className="text-emerald-100/75">Tracked Savings</span>
+                    <span className="font-semibold text-emerald-200">{formatINR(allTimeSaved)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-emerald-100/75">Original Debts</span>
+                    <span className="font-semibold text-rose-200">-{formatINR(totalDebtOriginal)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="glass-card rounded-[28px] p-5 lg:col-span-3 space-y-2">
+                <div className="flex items-center justify-between px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-white/50">
+                  <span>Month</span>
+                  <div className="flex gap-8 sm:gap-14">
+                    <span>Spending</span>
+                    <span>Kept</span>
+                  </div>
+                </div>
+                {[...sixMonthData].reverse().map((row) => {
+                  const isActive = row.month === selectedMonth;
+                  return (
+                    <button
+                      key={row.month}
+                      type="button"
+                      onClick={() => setSelectedMonth(row.month)}
+                      className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl text-sm transition-all tabular-nums ${
+                        isActive
+                          ? "bg-white text-[#0c0e22] font-bold shadow-md"
+                          : "bg-white/[0.04] hover:bg-white/[0.09] text-white border border-white/[0.06]"
+                      }`}
+                    >
+                      <span>{format(new Date(`${row.month}-01T00:00:00`), "MMMM yyyy")}</span>
+                      <div className="flex gap-8 sm:gap-14">
+                        <span className={isActive ? "text-[#0c0e22]/80" : "text-white/75"}>{formatINR(row.Spend)}</span>
+                        <span className={row.Kept >= 0 ? (isActive ? "text-emerald-700" : "text-emerald-300") : (isActive ? "text-rose-700" : "text-rose-300")}>
+                          {row.Kept >= 0 ? "+" : "-"}{formatINR(Math.abs(row.Kept))}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
         </div>
       )}

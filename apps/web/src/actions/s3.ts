@@ -1,22 +1,27 @@
 "use server";
 
-import { verifyToken } from "@/lib/auth-server";
+import { verifyToken, verifyHouseholdMember } from "@/lib/auth-server";
 import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import * as crypto from "crypto";
+import * as crypto from "node:crypto";
 
-const s3 = new S3Client({});
+const s3 = new S3Client({ region: process.env.AWS_REGION || "ap-south-1" });
 
-export async function getUploadPresignedUrl(idToken: string, householdId: string, filename: string, contentType: string) {
+export async function getUploadPresignedUrl(
+  idToken: string,
+  householdId: string,
+  filename: string,
+  contentType: string
+) {
   const user = await verifyToken(idToken);
-  
+  await verifyHouseholdMember(user.userId, householdId);
+
   const bucketName = process.env.NEXT_PUBLIC_RECEIPT_BUCKET_NAME;
   if (!bucketName) {
     throw new Error("Missing NEXT_PUBLIC_RECEIPT_BUCKET_NAME in environment variables");
   }
 
-  // Create a safe, unique object key: householdId/userId/uuid-filename
-  const ext = filename.split('.').pop() || "jpg";
+  const ext = filename.split(".").pop() || "jpg";
   const uniqueId = crypto.randomUUID();
   const safeFilename = `${uniqueId}.${ext}`;
   const key = `receipts/${householdId}/${user.userId}/${safeFilename}`;
@@ -27,7 +32,6 @@ export async function getUploadPresignedUrl(idToken: string, householdId: string
     ContentType: contentType,
   });
 
-  // URL expires in 60 seconds
   const presignedUrl = await getSignedUrl(s3, command, { expiresIn: 60 });
 
   return {
@@ -38,31 +42,31 @@ export async function getUploadPresignedUrl(idToken: string, householdId: string
 }
 
 export async function getDownloadPresignedUrl(idToken: string, fileUrl: string) {
-  const user = await verifyToken(idToken); // Ensure user is authenticated
-  
+  const user = await verifyToken(idToken);
+
   const bucketName = process.env.NEXT_PUBLIC_RECEIPT_BUCKET_NAME;
   if (!bucketName) {
     throw new Error("Missing NEXT_PUBLIC_RECEIPT_BUCKET_NAME");
   }
 
-  // Extract the object key from the full URL
-  // e.g. https://bucket.s3.amazonaws.com/receipts/123/456/uuid.jpg -> receipts/123/456/uuid.jpg
   const bucketDomain = `${bucketName}.s3.amazonaws.com/`;
-  if (!fileUrl.includes(bucketDomain) && !fileUrl.includes('.amazonaws.com/')) {
-    // If it's already some other public url or doesn't match our S3, just return it
+  if (!fileUrl.includes(bucketDomain) && !fileUrl.includes(".amazonaws.com/")) {
     return fileUrl;
   }
-  
-  // Extract key by taking everything after .amazonaws.com/
-  const key = fileUrl.split('.amazonaws.com/')[1];
+
+  const key = fileUrl.split(".amazonaws.com/")[1];
   if (!key) return fileUrl;
+
+  // Enforce household membership based on key prefix receipts/<householdId>/...
+  const match = key.match(/^receipts\/([^/]+)\//);
+  if (match?.[1]) {
+    await verifyHouseholdMember(user.userId, match[1]);
+  }
 
   const command = new GetObjectCommand({
     Bucket: bucketName,
     Key: key,
   });
 
-  // URL expires in 5 minutes
-  const presignedUrl = await getSignedUrl(s3, command, { expiresIn: 300 });
-  return presignedUrl;
+  return getSignedUrl(s3, command, { expiresIn: 300 });
 }

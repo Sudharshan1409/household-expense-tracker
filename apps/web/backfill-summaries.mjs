@@ -1,9 +1,14 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, ScanCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 
-const client = new DynamoDBClient({ region: "ap-south-1" });
+const client = new DynamoDBClient({ region: process.env.AWS_REGION || "ap-south-1" });
 const db = DynamoDBDocumentClient.from(client);
-const TABLE_NAME = "HouseholdFinance";
+const TABLE_NAME = process.env.DYNAMODB_TABLE_NAME || "HouseholdFinance";
+
+function getISTMonthKey(dateInput) {
+  const d = new Date(new Date(dateInput).getTime() + 5.5 * 60 * 60 * 1000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
 
 async function run() {
   const allTxs = [];
@@ -27,8 +32,7 @@ async function run() {
 
   txs.forEach(tx => {
     const householdId = tx.PK;
-    const date = new Date(tx.date);
-    const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    const monthKey = getISTMonthKey(tx.date || tx.createdAt);
     
     if (!summaries[householdId]) summaries[householdId] = {};
     if (!summaries[householdId][monthKey]) summaries[householdId][monthKey] = { users: {} };
