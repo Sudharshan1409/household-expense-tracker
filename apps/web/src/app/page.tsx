@@ -1,10 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { motion } from "framer-motion";
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from "recharts";
 import { MonthPicker } from "@/components/ui/month-picker";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
-import { IndianRupee, Home, User, Clock, Target, Settings as SettingsIcon, UserPlus } from "lucide-react";
+import {
+  ArrowRight,
+  IndianRupee,
+  ShieldCheck,
+  PieChart as PieChartIcon,
+  ReceiptText,
+  Sparkles,
+  TrendingUp,
+  Settings as SettingsIcon,
+  UserPlus,
+  Clock,
+  Wallet,
+} from "lucide-react";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
 import { getRecentTransactions } from "@/actions/transaction";
 import { AddExpenseModal, ScannedReceiptData } from "@/components/transactions/add-expense-modal";
@@ -17,10 +32,15 @@ import { ManageHouseholdModal } from "@/components/household/manage-household-mo
 import { PacingChart } from "@/components/dashboard/pacing-chart";
 import { DailyAvgModal } from "@/components/dashboard/daily-avg-modal";
 import { PageLoader } from "@/components/ui/page-loader";
+import { getCategoryStyle } from "@/lib/category-style";
 import { format } from "date-fns";
 import { toast } from "sonner";
 
 const formatINR = (val: number) => {
+  return `₹${Math.round(val).toLocaleString("en-IN")}`;
+};
+
+const formatINRPrecise = (val: number) => {
   return `₹${val.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 0 })}`;
 };
 
@@ -36,6 +56,48 @@ const getISTMonthString = () => {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 
+function ProgressRing({ progress, size = 108, strokeWidth = 10 }: { progress: number; size?: number; strokeWidth?: number }) {
+  const clamped = Math.max(0, Math.min(progress, 100));
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference - (clamped / 100) * circumference;
+  const isOver = progress > 100;
+
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="rgba(255,255,255,0.16)"
+          strokeWidth={strokeWidth}
+        />
+        <motion.circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={isOver ? "#fda4af" : "#ffffff"}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          initial={{ strokeDashoffset: circumference }}
+          animate={{ strokeDashoffset: dashOffset }}
+          transition={{ duration: 1.05, ease: "easeOut" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span className="text-xl font-bold text-white tabular-nums leading-none">
+          {Math.round(progress)}%
+        </span>
+        <span className="text-[11px] text-white/70 mt-1 leading-none">used</span>
+      </div>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { activeHousehold, isLoading: isHouseholdLoading, currentUserId } = useHousehold();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -45,8 +107,21 @@ export default function Dashboard() {
   const [selectedTx, setSelectedTx] = useState<any>(null);
   const [viewMode, setViewMode] = useState<"individual" | "household">("individual");
   const [selectedMonth, setSelectedMonth] = useState<string>(getISTMonthString());
+  const [clockLabel, setClockLabel] = useState<{ date: string; time: string } | null>(null);
 
-  // Calculate previous month string
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      setClockLabel({
+        date: format(now, "EEEE, MMMM d"),
+        time: format(now, "h:mm a").toLowerCase(),
+      });
+    };
+    updateClock();
+    const timer = setInterval(updateClock, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
   const [year, month] = selectedMonth.split("-").map(Number);
   const prevMonth = month === 1 ? 12 : month - 1;
   const prevYear = month === 1 ? year - 1 : year;
@@ -80,17 +155,21 @@ export default function Dashboard() {
 
   const getExpenseShare = (tx: any) =>
     isIndividual
-      ? (tx.isShared ? (tx.splits?.[currentUserId || ""] || 0) : (tx.paidBy === currentUserId ? tx.amount : 0))
-      : (tx.amount || 0);
+      ? tx.isShared
+        ? tx.splits?.[currentUserId || ""] || 0
+        : tx.paidBy === currentUserId
+          ? tx.amount
+          : 0
+      : tx.amount || 0;
 
   const getIncomeShare = (tx: any) =>
     isIndividual
-      ? (tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? tx.amount : 0))
-      : (tx.amount || 0);
+      ? tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? tx.amount : 0)
+      : tx.amount || 0;
 
   const getTxShare = (tx: any) => (tx.transactionType === "INCOME" ? getIncomeShare(tx) : getExpenseShare(tx));
 
-  // Budgets for the active view
+  // Budgets strictly scoped to active view
   const myBudgetBase = activeHousehold?.monthlyBudget ?? 0;
   const myBudgetIncrease = activeHousehold?.budgetIncreases?.[selectedMonth] ?? 0;
   const myBudget = myBudgetBase + myBudgetIncrease;
@@ -101,7 +180,7 @@ export default function Dashboard() {
 
   const activeBudget = isIndividual ? myBudget : overallBudget;
 
-  // Current month metrics strictly scoped to viewMode
+  // Transactions strictly scoped to viewMode
   const visibleTransactions = isIndividual
     ? transactions.filter((tx) => getTxShare(tx) > 0)
     : transactions;
@@ -117,23 +196,59 @@ export default function Dashboard() {
 
   const activeIncome = incomeTxs.reduce((sum, tx) => sum + getIncomeShare(tx), 0);
   const activeNet = activeIncome - activeSpend;
+  const savingsRate = activeIncome > 0 ? (activeNet / activeIncome) * 100 : 0;
 
   const budgetRemaining = (activeBudget || 0) - activeVariableSpend;
-  const budgetProgress = activeBudget ? Math.min((activeVariableSpend / activeBudget) * 100, 100) : 0;
+  const budgetProgressRaw = activeBudget > 0 ? (activeVariableSpend / activeBudget) * 100 : 0;
 
   // Date and daily calculations (aligned with IST)
   const istNow = getISTNow();
   const daysInMonth = new Date(year, month, 0).getDate();
   const isCurrentMonth = selectedMonth === getISTMonthString();
   const currentDay = isCurrentMonth ? istNow.getUTCDate() : daysInMonth;
-  const daysLeft = daysInMonth - currentDay + 1;
+  const daysLeft = Math.max(daysInMonth - currentDay + 1, 1);
   const avgDailySpend = currentDay > 0 ? activeVariableSpend / currentDay : 0;
-  const dailySpendLimit = activeBudget && budgetRemaining > 0 && isCurrentMonth ? budgetRemaining / daysLeft : 0;
+  const dailySpendLimit = activeBudget > 0 && budgetRemaining > 0 && isCurrentMonth ? budgetRemaining / daysLeft : 0;
+
+  // Spent today
+  const todayKey = `${istNow.getUTCFullYear()}-${String(istNow.getUTCMonth() + 1).padStart(2, "0")}-${String(istNow.getUTCDate()).padStart(2, "0")}`;
+  const spentToday = isCurrentMonth
+    ? expenseTxs
+        .filter((tx) => {
+          const d = new Date(tx.date || tx.createdAt);
+          d.setHours(d.getHours() + 5);
+          d.setMinutes(d.getMinutes() + 30);
+          const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+          return key === todayKey;
+        })
+        .reduce((sum, tx) => sum + getExpenseShare(tx), 0)
+    : 0;
 
   // Previous month metrics strictly scoped to viewMode
   const prevExpenseTxs = prevTransactions.filter((tx) => tx.transactionType !== "INCOME");
   const prevActiveSpend = prevExpenseTxs.reduce((sum, tx) => sum + getExpenseShare(tx), 0);
   const spendDiff = prevActiveSpend > 0 ? ((activeSpend - prevActiveSpend) / prevActiveSpend) * 100 : 0;
+
+  // Category breakdown (variable first, or all if no fixed categories set)
+  const categoryTotalsMap: Record<string, number> = {};
+  expenseTxs.forEach((tx) => {
+    const share = getExpenseShare(tx);
+    if (share <= 0) return;
+    const cat = tx.category || "Other";
+    categoryTotalsMap[cat] = (categoryTotalsMap[cat] || 0) + share;
+  });
+
+  const categoryRows = Object.entries(categoryTotalsMap)
+    .map(([name, value]) => ({
+      name,
+      value,
+      style: getCategoryStyle(name),
+      pct: activeSpend > 0 ? (value / activeSpend) * 100 : 0,
+      isFixed: fixedCategories.includes(name),
+    }))
+    .sort((a, b) => b.value - a.value);
+
+  const topVariableCategory = categoryRows.find((c) => !c.isFixed) || categoryRows[0];
 
   // Top 10 Expenses strictly scoped to viewMode
   const topExpenses = expenseTxs
@@ -142,26 +257,95 @@ export default function Dashboard() {
     .sort((a, b) => b.displayAmount - a.displayAmount)
     .slice(0, 10);
 
+  // Status Pill Logic
+  const expectedPacePct = isCurrentMonth ? (currentDay / daysInMonth) * 100 : 100;
+  let statusLabel = "Tracking";
+  let statusClass = "status-lime";
+  if (activeBudget > 0) {
+    if (budgetRemaining < 0) {
+      statusLabel = "Over budget";
+      statusClass = "status-rose";
+    } else if (budgetProgressRaw > expectedPacePct + 12) {
+      statusLabel = "Watch pace";
+      statusClass = "status-amber";
+    } else {
+      statusLabel = "On track";
+      statusClass = "status-lime";
+    }
+  } else if (prevActiveSpend > 0) {
+    if (spendDiff > 10) {
+      statusLabel = `+${spendDiff.toFixed(0)}% vs last mo.`;
+      statusClass = "status-rose";
+    } else if (spendDiff < -5) {
+      statusLabel = `${spendDiff.toFixed(0)}% vs last mo.`;
+      statusClass = "status-lime";
+    } else {
+      statusLabel = "Steady pace";
+      statusClass = "status-amber";
+    }
+  }
+
+  // Editorial Headline
+  const monthLabel = format(new Date(year, month - 1), "MMMM");
+  let heroTitle = "";
+  let heroAccent = "";
+  if (activeBudget > 0 && isCurrentMonth && budgetRemaining > 0) {
+    heroTitle = isIndividual
+      ? `You can spend ${formatINR(dailySpendLimit)} a day.`
+      : `Safe spend is ${formatINR(dailySpendLimit)} a day.`;
+    heroAccent =
+      topVariableCategory && topVariableCategory.pct >= 28
+        ? `Go easy on ${topVariableCategory.name.toLowerCase()}.`
+        : budgetProgressRaw > expectedPacePct + 10
+          ? "Pace is running slightly hot."
+          : "Right on track this month.";
+  } else if (activeBudget > 0 && budgetRemaining < 0) {
+    heroTitle = `${formatINR(Math.abs(budgetRemaining))} over budget.`;
+    heroAccent = topVariableCategory
+      ? `Watch ${topVariableCategory.name.toLowerCase()} closely.`
+      : "Time to slow down spending.";
+  } else {
+    heroTitle = `${formatINR(activeSpend)} spent in ${monthLabel}.`;
+    heroAccent = topVariableCategory
+      ? `${topVariableCategory.name} led ${isIndividual ? "your" : "household"} spend.`
+      : "Add an expense to get started.";
+  }
+
+  const donutData = categoryRows.slice(0, 6).map((c) => ({
+    name: c.name,
+    value: c.value,
+    color: c.style.color,
+  }));
+
+  const otherTotal = categoryRows.slice(6).reduce((s, c) => s + c.value, 0);
+  if (otherTotal > 0) {
+    donutData.push({ name: "More", value: otherTotal, color: "rgba(255,255,255,0.28)" });
+  }
+
   return (
-    <div className="space-y-8">
-      {/* Header Section */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-bold tracking-tight">Overview</h1>
-          <p className="text-muted-foreground">
-            {isIndividual
-              ? "Your personal spending and share of expenses."
-              : "Here's what's happening across your household."}
-          </p>
+    <div className="space-y-6">
+      {/* Top Meta & Utility Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="text-xs sm:text-sm font-medium text-white/70">
+            {clockLabel?.date || format(new Date(year, month - 1), "MMMM yyyy")}
+          </span>
+          {clockLabel && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] border border-white/12 px-2.5 py-0.5 text-[11px] font-medium text-white/80 tabular-nums backdrop-blur-md">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+              {clockLabel.time}
+            </span>
+          )}
         </div>
+
         <div className="flex items-center gap-2">
           {activeHousehold && (
             <>
               {(activeHousehold.role === "OWNER" || activeHousehold.role === "ADMIN") && (
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="icon"
-                  className="h-10 w-10 text-muted-foreground hover:text-primary shrink-0 flex"
+                  className="h-9 w-9 rounded-full border border-white/12 bg-white/[0.06] text-white/80 hover:bg-white/12 hover:text-white shrink-0"
                   onClick={() => {
                     const inviteLink = `${window.location.origin}/invite/${activeHousehold.householdId}`;
                     navigator.clipboard.writeText(inviteLink);
@@ -173,9 +357,9 @@ export default function Dashboard() {
                 </Button>
               )}
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon"
-                className="h-10 w-10 text-muted-foreground hover:text-primary shrink-0 flex"
+                className="h-9 w-9 rounded-full border border-white/12 bg-white/[0.06] text-white/80 hover:bg-white/12 hover:text-white shrink-0"
                 onClick={() => setIsManageModalOpen(true)}
                 title="Manage Household"
               >
@@ -183,35 +367,72 @@ export default function Dashboard() {
               </Button>
             </>
           )}
-
-          <div className="mx-1">
-            <HouseholdSwitcher />
-          </div>
-
-          <Button
-            onClick={() => {
-              setScannedData(null);
-              setIsModalOpen(true);
-            }}
-            className="hidden sm:flex ml-2 group relative overflow-hidden"
-          >
-            <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out" />
-            <IndianRupee className="mr-2 h-4 w-4 transition-transform duration-300 group-hover:rotate-12 group-hover:scale-110 relative z-10" />
-            <span className="relative z-10">Add Expense</span>
-          </Button>
+          <HouseholdSwitcher />
         </div>
       </div>
 
-      {/* View Mode Toggle & Month Picker */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex bg-muted/50 p-1 rounded-lg border">
+      {/* Editorial Hero Headline */}
+      <div className="space-y-3 pt-1">
+        <div className="space-y-1">
+          <h1 className="text-[34px] sm:text-5xl font-bold tracking-tight text-white leading-[1.08] tabular-nums">
+            {heroTitle}
+          </h1>
+          <p className="font-serif italic text-[28px] sm:text-[40px] leading-[1.1] text-[#b9c6ff] tracking-tight">
+            {heroAccent}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-white/65">
+          {isCurrentMonth ? (
+            <span>
+              {isIndividual ? "You spent " : "Household spent "}
+              <strong className="text-white font-semibold tabular-nums">{formatINR(spentToday)}</strong> today
+            </span>
+          ) : (
+            <span>
+              <strong className="text-white font-semibold tabular-nums">{visibleTransactions.length}</strong>{" "}
+              transaction{visibleTransactions.length === 1 ? "" : "s"} in {monthLabel}
+            </span>
+          )}
+          {prevActiveSpend > 0 && (
+            <span className="inline-flex items-center gap-1.5 text-xs">
+              <span className="h-1 w-1 rounded-full bg-white/35" />
+              <span className={spendDiff <= 0 ? "text-emerald-300 font-medium" : "text-rose-300 font-medium"}>
+                {spendDiff > 0 ? "+" : "-"}{Math.abs(spendDiff).toFixed(1)}% vs last month
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Quick-Add Pill Bar */}
+      <button
+        type="button"
+        onClick={() => {
+          setScannedData(null);
+          setIsModalOpen(true);
+        }}
+        className="group w-full flex items-center justify-between gap-3 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.1] pl-5 pr-2 py-2 backdrop-blur-xl transition-all duration-200 shadow-[0_12px_36px_-18px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.12)] text-left"
+      >
+        <span className="text-sm sm:text-base text-white/55 group-hover:text-white/75 truncate transition-colors">
+          Add spending, like groceries ₹450…
+        </span>
+        <span className="inline-flex items-center gap-1.5 shrink-0 rounded-full bg-white text-[#0c0e22] px-5 py-2.5 text-sm font-semibold shadow-md transition-transform group-hover:scale-[1.03] group-active:scale-95">
+          Add
+          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+        </span>
+      </button>
+
+      {/* Top-Level View Mode Toggle + Month Picker */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex rounded-full border border-white/12 bg-white/[0.05] p-1 backdrop-blur-xl">
           <button
             type="button"
             onClick={() => setViewMode("individual")}
-            className={`px-3 py-1.5 text-sm font-medium rounded-md transition-all ${
+            className={`px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-full transition-all duration-200 ${
               isIndividual
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-white text-[#0c0e22] shadow-md"
+                : "text-white/65 hover:text-white"
             }`}
           >
             My Share
@@ -219,10 +440,10 @@ export default function Dashboard() {
           <button
             type="button"
             onClick={() => setViewMode("household")}
-            className={`px-3 py-1.5 text-sm font-medium rounded-md transition-all ${
+            className={`px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-full transition-all duration-200 ${
               !isIndividual
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-white text-[#0c0e22] shadow-md"
+                : "text-white/65 hover:text-white"
             }`}
           >
             Household Total
@@ -232,145 +453,249 @@ export default function Dashboard() {
         <MonthPicker
           value={selectedMonth}
           onChange={(val) => setSelectedMonth(val)}
-          className="w-[180px]"
+          className="w-[175px] rounded-full border-white/12 bg-white/[0.06] text-white hover:bg-white/[0.12] hover:text-white"
         />
       </div>
 
-      <div className="space-y-4">
-        {/* Hero Banner Card */}
-        <div className="rounded-2xl border bg-card text-card-foreground shadow-sm overflow-hidden hover:-translate-y-1 hover:shadow-xl transition-all duration-300">
-          <div className="p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-primary/10 text-primary">
-                  {isIndividual ? <User className="h-5 w-5" /> : <Home className="h-5 w-5" />}
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-muted-foreground">
-                    {isIndividual ? "Your Total Spend" : "Total Household Spend"}
-                  </h3>
-                </div>
-              </div>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-muted text-muted-foreground">
-                {format(new Date(year, month - 1), "MMM yyyy")}
+      {/* Cobalt Safe-to-Spend Hero Card */}
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: "easeOut" }}
+        className="hero-cobalt rounded-[30px] p-5 sm:p-7 text-white"
+      >
+        <div className="relative z-10 space-y-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm sm:text-base font-medium text-white/90">
+              <ShieldCheck className="h-5 w-5 text-blue-200" />
+              <span>
+                {activeBudget > 0
+                  ? isIndividual
+                    ? "Safe to spend"
+                    : "Household safe to spend"
+                  : isIndividual
+                    ? "Your total spend"
+                    : "Total household spend"}
               </span>
             </div>
+            <span className={`inline-flex items-center rounded-full px-3.5 py-1 text-xs font-semibold ${statusClass}`}>
+              {statusLabel}
+            </span>
+          </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2">
-              <div className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-                <AnimatedNumber value={activeSpend} format={formatINR} />
-              </div>
-              <div className="flex flex-col sm:items-end gap-1 text-xs">
-                {prevActiveSpend > 0 ? (
-                  <span className={`inline-flex items-center font-semibold ${spendDiff <= 0 ? "text-emerald-500" : "text-destructive"}`}>
-                    {spendDiff > 0 ? "+" : "-"}{Math.abs(spendDiff).toFixed(1)}%{" "}
-                    <span className="text-muted-foreground font-normal ml-1">vs last month</span>
-                  </span>
+          <div className="flex items-center justify-between gap-4">
+            <div className="space-y-1.5 min-w-0">
+              <div className="text-[40px] sm:text-6xl font-bold tracking-tight text-white leading-none tabular-nums">
+                {activeBudget > 0 ? (
+                  <>
+                    {budgetRemaining < 0 ? "-" : ""}
+                    <AnimatedNumber value={Math.abs(budgetRemaining)} format={formatINR} />
+                  </>
                 ) : (
-                  <span className="font-semibold text-muted-foreground">
-                    No prior month data
-                  </span>
-                )}
-                {fixedCategories.length > 0 && (
-                  <div className="flex items-center gap-3 text-muted-foreground mt-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="h-1.5 w-1.5 rounded-full bg-primary/40" />
-                      <span>Fixed: {formatINR(activeFixedSpend)}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <div className="h-1.5 w-1.5 rounded-full bg-primary" />
-                      <span>Variable: {formatINR(activeVariableSpend)}</span>
-                    </div>
-                  </div>
+                  <AnimatedNumber value={activeSpend} format={formatINR} />
                 )}
               </div>
-            </div>
-
-            <div className="pt-3 border-t border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm">
-              {activeIncome > 0 ? (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <div className="flex items-center gap-1.5">
-                    <div className="h-2 w-2 rounded-full bg-emerald-500" />
-                    <span className="text-muted-foreground">Income:</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      <AnimatedNumber value={activeIncome} format={formatINR} />
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-muted-foreground">Net:</span>
-                    <span className={`font-semibold ${activeNet >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}>
-                      {activeNet >= 0 ? "+" : "-"}{formatINR(Math.abs(activeNet))}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-muted-foreground">
-                  {visibleTransactions.length} transaction{visibleTransactions.length === 1 ? "" : "s"} this month
-                </div>
-              )}
-              {prevActiveSpend > 0 && (
-                <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <span>Last month:</span>
-                  <span className="font-medium text-foreground">{formatINR(prevActiveSpend)}</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Compact 2-Column Row */}
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
-          <div
-            onClick={() => setIsDailyAvgModalOpen(true)}
-            className="rounded-xl border bg-card text-card-foreground shadow-sm p-4 flex flex-col justify-between space-y-2 hover:-translate-y-1 hover:shadow-md transition-all duration-300 cursor-pointer"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs sm:text-sm font-medium text-muted-foreground">
-                {isIndividual ? "Your Daily Avg" : "Household Daily Avg"}
-              </span>
-              <Clock className="h-4 w-4 text-muted-foreground shrink-0" />
-            </div>
-            <div>
-              <div className="text-lg sm:text-2xl font-bold">
-                <AnimatedNumber value={avgDailySpend} format={formatINR} />
-              </div>
-              <p className="text-[11px] sm:text-xs text-muted-foreground mt-1">
-                Based on {currentDay} day{currentDay === 1 ? "" : "s"}
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-xl border bg-card text-card-foreground shadow-sm p-4 flex flex-col justify-between space-y-2 hover:-translate-y-1 hover:shadow-md transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-xs sm:text-sm font-medium text-muted-foreground">
-                {isIndividual ? "Your Budget Left" : "Household Budget Left"}
-              </span>
-              <Target className="h-4 w-4 text-muted-foreground shrink-0" />
-            </div>
-            <div>
-              <div className={`text-lg sm:text-2xl font-bold ${activeBudget && budgetRemaining < 0 ? "text-destructive" : ""}`}>
-                {activeBudget ? <AnimatedNumber value={budgetRemaining} format={formatINR} /> : "Not set"}
-              </div>
-              <p className="text-[11px] sm:text-xs text-muted-foreground mt-1 truncate">
-                {activeBudget ? (
+              <p className="text-sm text-blue-100/80">
+                {activeBudget > 0 ? (
                   budgetRemaining < 0 ? (
-                    <span className="text-destructive font-medium">Over by {formatINR(Math.abs(budgetRemaining))}</span>
+                    <>over {formatINR(activeBudget)} variable budget</>
+                  ) : isCurrentMonth ? (
+                    <>
+                      left for {daysLeft} day{daysLeft === 1 ? "" : "s"} in {monthLabel}
+                    </>
                   ) : (
-                    <span>
-                      {budgetProgress.toFixed(0)}% used
-                      {isCurrentMonth && dailySpendLimit > 0 ? ` • ${formatINR(dailySpendLimit)}/day left` : ` of ${formatINR(activeBudget)}`}
-                    </span>
+                    <>left of {formatINR(activeBudget)} variable budget</>
                   )
                 ) : (
-                  "Set in Budgets tab"
+                  <>
+                    {visibleTransactions.length} transaction{visibleTransactions.length === 1 ? "" : "s"} in {monthLabel}
+                  </>
                 )}
               </p>
             </div>
+
+            {activeBudget > 0 ? (
+              <ProgressRing progress={budgetProgressRaw} size={104} strokeWidth={9} />
+            ) : (
+              <div className="hidden sm:flex h-20 w-20 items-center justify-center rounded-full bg-white/10 border border-white/15">
+                <Wallet className="h-8 w-8 text-blue-100" />
+              </div>
+            )}
+          </div>
+
+          {/* 4 Frosted Mini-Stat Tiles */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="glass-inner rounded-2xl p-3 sm:p-3.5">
+              <div className="text-[11px] font-medium text-blue-100/75">Total Spent</div>
+              <div className="text-base sm:text-lg font-bold text-white tabular-nums mt-0.5">
+                {formatINR(activeSpend)}
+              </div>
+            </div>
+
+            <div className="glass-inner rounded-2xl p-3 sm:p-3.5">
+              <div className="text-[11px] font-medium text-blue-100/75">
+                {fixedCategories.length > 0 ? "Fixed" : "Variable"}
+              </div>
+              <div className="text-base sm:text-lg font-bold text-white tabular-nums mt-0.5">
+                {formatINR(fixedCategories.length > 0 ? activeFixedSpend : activeVariableSpend)}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsDailyAvgModalOpen(true)}
+              className="glass-inner rounded-2xl p-3 sm:p-3.5 text-left hover:bg-white/[0.16] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[11px] font-medium text-blue-100/75">
+                <span>Daily Avg</span>
+                <Clock className="h-3 w-3 opacity-75" />
+              </div>
+              <div className="text-base sm:text-lg font-bold text-white tabular-nums mt-0.5">
+                {formatINR(avgDailySpend)}
+              </div>
+            </button>
+
+            <div className="glass-inner rounded-2xl p-3 sm:p-3.5">
+              <div className="text-[11px] font-medium text-blue-100/75">
+                {activeIncome > 0 ? "Income" : prevActiveSpend > 0 ? "Last Month" : "Budget"}
+              </div>
+              <div className="text-base sm:text-lg font-bold text-white tabular-nums mt-0.5">
+                {activeIncome > 0
+                  ? formatINR(activeIncome)
+                  : prevActiveSpend > 0
+                    ? formatINR(prevActiveSpend)
+                    : activeBudget > 0
+                      ? formatINR(activeBudget)
+                      : "Not set"}
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+      </motion.div>
 
-      <div className="animate-spring-in" style={{ animationDelay: "100ms" }}>
+      {/* Main Bento Grid: Categories + Pacing Chart */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Where It Goes — Multi-color Donut + Category Bars */}
+        <div className="glass-card rounded-[28px] p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div className="space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-white font-semibold text-base sm:text-lg">
+                <PieChartIcon className="h-5 w-5 text-indigo-300" />
+                <span>{isIndividual ? "Your breakdown" : "Where it goes"}</span>
+              </div>
+              <span className="rounded-full bg-white/[0.08] border border-white/12 px-3 py-1 text-xs font-medium text-white/80 tabular-nums">
+                {activeBudget > 0
+                  ? budgetRemaining >= 0
+                    ? `${formatINR(budgetRemaining)} left`
+                    : `${formatINR(Math.abs(budgetRemaining))} over`
+                  : `${categoryRows.length} categor${categoryRows.length === 1 ? "y" : "ies"}`}
+              </span>
+            </div>
+
+            {categoryRows.length === 0 ? (
+              <div className="py-10 text-center text-white/55 text-sm">
+                No expenses recorded for {monthLabel} yet.
+              </div>
+            ) : (
+              <>
+                <div className="relative mx-auto h-[196px] w-[196px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={donutData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={68}
+                        outerRadius={88}
+                        paddingAngle={4}
+                        cornerRadius={8}
+                        dataKey="value"
+                        stroke="none"
+                        isAnimationActive={true}
+                        animationDuration={1000}
+                      >
+                        {donutData.map((entry, idx) => (
+                          <Cell key={`cat-cell-${idx}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <RechartsTooltip
+                        contentStyle={{
+                          backgroundColor: "rgba(15, 18, 40, 0.94)",
+                          borderColor: "rgba(255,255,255,0.16)",
+                          borderRadius: "12px",
+                          fontSize: "12px",
+                          color: "#fff",
+                        }}
+                        formatter={(value: any) => [`₹${Math.round(Number(value || 0)).toLocaleString("en-IN")}`, ""]}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                    <span className="text-2xl font-bold text-white tabular-nums leading-tight">
+                      {formatINR(activeSpend)}
+                    </span>
+                    <span className="text-[11px] text-white/55 mt-0.5 tabular-nums">
+                      {activeBudget > 0 ? `of ${formatINR(activeBudget)}` : `in ${monthLabel}`}
+                    </span>
+                    {isCurrentMonth && (
+                      <span className="font-serif italic text-sm text-blue-200/80 mt-0.5">
+                        {daysLeft} day{daysLeft === 1 ? "" : "s"} left
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-3.5">
+                  {categoryRows.slice(0, 6).map((cat) => {
+                    const Icon = cat.style.icon;
+                    return (
+                      <div key={cat.name} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                              style={{ backgroundColor: cat.style.bg, color: cat.style.text }}
+                            >
+                              <Icon className="h-4 w-4" />
+                            </div>
+                            <span className="text-sm font-medium text-white truncate">{cat.name}</span>
+                          </div>
+                          <div className="text-sm font-semibold text-white tabular-nums shrink-0">
+                            {formatINR(cat.value)}
+                            <span className="text-white/45 font-normal text-xs ml-1.5">
+                              {cat.pct.toFixed(0)}%
+                            </span>
+                          </div>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                          <motion.div
+                            className="h-full rounded-full"
+                            style={{ backgroundColor: cat.style.color }}
+                            initial={{ width: 0 }}
+                            animate={{ width: `${Math.min(cat.pct, 100)}%` }}
+                            transition={{ duration: 0.9, ease: "easeOut" }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Link
+              href="/budgets"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-200/85 hover:text-white transition-colors"
+            >
+              Manage budgets
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        {/* Plum Pacing Chart Card */}
         <PacingChart
           transactions={transactions}
           prevTransactions={prevTransactions}
@@ -383,113 +708,232 @@ export default function Dashboard() {
         />
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="space-y-4">
-          <h2 className="text-xl font-semibold tracking-tight">
-            {isIndividual ? "Your Recent Transactions" : "Recent Transactions"}
-          </h2>
-          <div className="rounded-xl border bg-card text-card-foreground shadow-sm">
-            <div className="p-6">
-              {visibleTransactions.length === 0 ? (
-                <EmptyState
-                  title="No expenses yet"
-                  description={
-                    isIndividual
-                      ? `You don't have any transactions recorded for ${selectedMonth}.`
-                      : `No household expenses recorded for ${selectedMonth}.`
-                  }
-                  action={<Button onClick={() => setIsModalOpen(true)}>Add your first expense</Button>}
-                />
-              ) : (
-                <StaggerContainer className="space-y-4 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
-                  {visibleTransactions.slice(0, 50).map((tx) => {
-                    const displayAmount = getTxShare(tx);
-                    const isPartialShare = isIndividual && tx.isShared && Math.abs(displayAmount - tx.amount) > 0.01;
-                    return (
-                      <StaggerItem
-                        key={tx.id}
-                        className="flex items-center justify-between border-b pb-4 last:border-0 last:pb-0 hover:bg-muted/30 p-2 -mx-2 rounded-lg cursor-pointer transition-colors"
-                        onClick={() => setSelectedTx(tx)}
-                      >
-                        <div>
-                          <p className="font-medium">{tx.description}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {tx.category} • {format(new Date(tx.date || tx.createdAt), "dd/MM/yyyy")}
-                          </p>
-                        </div>
-                        <div className="font-semibold text-right">
-                          <div className={tx.transactionType === "INCOME" ? "text-emerald-600 dark:text-emerald-400" : ""}>
-                            {tx.transactionType === "INCOME" ? "+" : ""}₹{displayAmount.toFixed(2)}
-                          </div>
-                          {isPartialShare && (
-                            <div className="text-[11px] font-normal text-muted-foreground">
-                              of ₹{tx.amount.toFixed(2)}
-                            </div>
-                          )}
-                        </div>
-                      </StaggerItem>
-                    );
-                  })}
-                </StaggerContainer>
+      {/* Highlights Row: Cashflow Emerald + Top Expenses Violet */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Emerald Cashflow & Net Card */}
+        <div className="hero-emerald rounded-[28px] p-5 sm:p-6 text-white flex flex-col justify-between gap-5">
+          <div className="relative z-10 space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-base font-semibold">
+                <TrendingUp className="h-5 w-5 text-emerald-200" />
+                <span>{isIndividual ? "Your cashflow" : "Household cashflow"}</span>
+              </div>
+              {activeIncome > 0 && (
+                <span
+                  className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${
+                    activeNet >= 0 ? "status-lime" : "status-rose"
+                  }`}
+                >
+                  {savingsRate >= 0 ? `${savingsRate.toFixed(0)}% kept` : "Deficit"}
+                </span>
               )}
             </div>
+
+            <div className="space-y-1">
+              <div className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums">
+                {activeIncome > 0 ? (
+                  <>
+                    {activeNet >= 0 ? "+" : "-"}
+                    <AnimatedNumber value={Math.abs(activeNet)} format={formatINR} />
+                  </>
+                ) : (
+                  <AnimatedNumber value={activeVariableSpend} format={formatINR} />
+                )}
+              </div>
+              <p className="text-sm text-emerald-100/75">
+                {activeIncome > 0
+                  ? `Net balance after ${formatINR(activeSpend)} spent`
+                  : fixedCategories.length > 0
+                    ? `Variable spend (${formatINR(activeFixedSpend)} fixed this month)`
+                    : `Total ${isIndividual ? "personal" : "household"} spend this month`}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="glass-inner rounded-2xl p-3.5">
+                <div className="text-[11px] font-medium text-emerald-100/75">
+                  {activeIncome > 0 ? "Income" : "Daily Avg"}
+                </div>
+                <div className="text-lg font-bold text-white tabular-nums mt-0.5">
+                  {activeIncome > 0 ? formatINR(activeIncome) : formatINR(avgDailySpend)}
+                </div>
+              </div>
+              <div className="glass-inner rounded-2xl p-3.5">
+                <div className="text-[11px] font-medium text-emerald-100/75">
+                  {activeIncome > 0 ? "Spent" : "Last Month"}
+                </div>
+                <div className="text-lg font-bold text-white tabular-nums mt-0.5">
+                  {activeIncome > 0 ? formatINR(activeSpend) : prevActiveSpend > 0 ? formatINR(prevActiveSpend) : "—"}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="relative z-10 flex items-center justify-between pt-2 border-t border-white/12">
+            <span className="text-xs text-emerald-100/70">
+              {isIndividual ? "Synced with your savings goals" : "Combined household balance"}
+            </span>
+            <Link
+              href="/savings"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#0b242a] px-4 py-1.5 text-xs font-semibold hover:bg-emerald-50 transition-colors"
+            >
+              Savings
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
         </div>
 
-        <div className="space-y-4">
-          <h2 className="text-xl font-semibold tracking-tight">
-            {isIndividual ? "Your Top 10 Expenses" : "Top 10 Expenses"}
-          </h2>
-          <div className="rounded-xl border bg-card text-card-foreground shadow-sm">
-            <div className="p-6">
-              {topExpenses.length === 0 ? (
-                <EmptyState
-                  title="No expenses yet"
-                  description={
-                    isIndividual
-                      ? `No personal expenses found for ${selectedMonth}.`
-                      : `No high-value expenses found for ${selectedMonth}.`
-                  }
-                />
-              ) : (
-                <StaggerContainer className="space-y-4 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
-                  {topExpenses.map(({ tx, displayAmount }, idx) => {
-                    const isPartialShare = isIndividual && tx.isShared && Math.abs(displayAmount - tx.amount) > 0.01;
-                    return (
-                      <StaggerItem
-                        key={tx.id}
-                        className="flex items-center justify-between border-b pb-4 last:border-0 last:pb-0 hover:bg-muted/30 p-2 -mx-2 rounded-lg cursor-pointer transition-colors"
-                        onClick={() => setSelectedTx(tx)}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="flex items-center justify-center h-8 w-8 rounded-full bg-muted text-muted-foreground font-semibold text-sm">
-                            #{idx + 1}
-                          </div>
-                          <div>
-                            <p className="font-medium">{tx.description}</p>
-                            <p className="text-sm text-muted-foreground">
-                              {tx.category}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="font-semibold text-right">
-                          <div>₹{displayAmount.toFixed(2)}</div>
-                          {isPartialShare && (
-                            <div className="text-[11px] font-normal text-muted-foreground">
-                              of ₹{tx.amount.toFixed(2)}
-                            </div>
-                          )}
-                        </div>
-                      </StaggerItem>
-                    );
-                  })}
-                </StaggerContainer>
-              )}
+        {/* Violet Top Expenses Card */}
+        <div className="hero-violet rounded-[28px] p-5 sm:p-6 text-white flex flex-col gap-4">
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-base font-semibold">
+              <Sparkles className="h-5 w-5 text-violet-200" />
+              <span>{isIndividual ? "Your biggest spends" : "Top expenses"}</span>
             </div>
+            <span className="rounded-full bg-white/12 border border-white/15 px-3 py-1 text-xs font-medium text-violet-100 tabular-nums">
+              Top {Math.min(topExpenses.length, 5)}
+            </span>
+          </div>
+
+          <div className="relative z-10 flex-1">
+            {topExpenses.length === 0 ? (
+              <div className="py-10 text-center text-violet-100/65 text-sm">
+                No expenses found for {monthLabel}.
+              </div>
+            ) : (
+              <StaggerContainer className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
+                {topExpenses.slice(0, 6).map(({ tx, displayAmount }, idx) => {
+                  const style = getCategoryStyle(tx.category);
+                  const Icon = style.icon;
+                  const isPartialShare = isIndividual && tx.isShared && Math.abs(displayAmount - tx.amount) > 0.01;
+
+                  return (
+                    <StaggerItem
+                      key={tx.id}
+                      onClick={() => setSelectedTx(tx)}
+                      className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 p-3 cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                          style={{ backgroundColor: style.bg, color: style.text }}
+                        >
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-white truncate">{tx.description}</p>
+                          <p className="text-xs text-violet-100/65 truncate">
+                            #{idx + 1} • {tx.category}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-bold text-white tabular-nums">
+                          {formatINRPrecise(displayAmount)}
+                        </div>
+                        {isPartialShare && (
+                          <div className="text-[11px] text-violet-100/60 tabular-nums">
+                            of {formatINRPrecise(tx.amount)}
+                          </div>
+                        )}
+                      </div>
+                    </StaggerItem>
+                  );
+                })}
+              </StaggerContainer>
+            )}
           </div>
         </div>
       </div>
 
+      {/* Latest Transactions — Frosted Glass Card */}
+      <div className="glass-card rounded-[28px] p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-white font-semibold text-base sm:text-lg">
+            <ReceiptText className="h-5 w-5 text-cyan-300" />
+            <span>{isIndividual ? "Latest (Your share)" : "Latest"}</span>
+          </div>
+          <Link
+            href="/transactions"
+            className="inline-flex items-center gap-1 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.12] px-3.5 py-1.5 text-xs font-medium text-white transition-colors"
+          >
+            View all
+          </Link>
+        </div>
+
+        {visibleTransactions.length === 0 ? (
+          <EmptyState
+            title="No expenses yet"
+            description={
+              isIndividual
+                ? `You haven't recorded any transactions for ${monthLabel}.`
+                : `No household expenses recorded for ${monthLabel}.`
+            }
+            action={
+              <Button
+                onClick={() => {
+                  setScannedData(null);
+                  setIsModalOpen(true);
+                }}
+                className="rounded-full bg-white text-[#0c0e22] hover:bg-white/90"
+              >
+                Add your first expense
+              </Button>
+            }
+          />
+        ) : (
+          <StaggerContainer className="space-y-2.5 max-h-[440px] overflow-y-auto pr-1 custom-scrollbar">
+            {visibleTransactions.slice(0, 20).map((tx) => {
+              const displayAmount = getTxShare(tx);
+              const isIncome = tx.transactionType === "INCOME";
+              const isPartialShare = isIndividual && tx.isShared && Math.abs(displayAmount - tx.amount) > 0.01;
+              const style = getCategoryStyle(isIncome ? "Income" : tx.category);
+              const Icon = style.icon;
+
+              return (
+                <StaggerItem
+                  key={tx.id}
+                  onClick={() => setSelectedTx(tx)}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.045] hover:bg-white/[0.09] p-3.5 cursor-pointer transition-all"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+                      style={{ backgroundColor: style.bg, color: style.text }}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white truncate">{tx.description}</p>
+                      <p className="text-xs text-white/55 truncate mt-0.5">
+                        {tx.category}
+                        {tx.isShared ? " • Shared" : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div
+                      className={`text-sm sm:text-base font-bold tabular-nums ${
+                        isIncome ? "text-emerald-300" : "text-white"
+                      }`}
+                    >
+                      {isIncome ? "+" : ""}
+                      {formatINRPrecise(displayAmount)}
+                    </div>
+                    <div className="text-[11px] text-white/50 tabular-nums mt-0.5">
+                      {isPartialShare
+                        ? `of ${formatINRPrecise(tx.amount)}`
+                        : format(new Date(tx.date || tx.createdAt), "MMM d")}
+                    </div>
+                  </div>
+                </StaggerItem>
+              );
+            })}
+          </StaggerContainer>
+        )}
+      </div>
+
+      {/* Modals & Mobile FAB */}
       {activeHousehold?.householdId && (
         <>
           <AddExpenseModal
@@ -513,7 +957,9 @@ export default function Dashboard() {
             onDelete={handleTransactionSuccess}
             onUpdate={(updatedTx) => {
               setSelectedTx(updatedTx);
-              mutateTx((prev: any[] | undefined) => prev ? prev.map((t) => (t.id === updatedTx.id ? updatedTx : t)) : []);
+              mutateTx((prev: any[] | undefined) =>
+                prev ? prev.map((t) => (t.id === updatedTx.id ? updatedTx : t)) : []
+              );
             }}
           />
           <ManageHouseholdModal
@@ -522,7 +968,6 @@ export default function Dashboard() {
             household={activeHousehold}
             onSuccess={() => setIsManageModalOpen(false)}
           />
-
           <DailyAvgModal
             isOpen={isDailyAvgModalOpen}
             onClose={() => setIsDailyAvgModalOpen(false)}
@@ -534,19 +979,17 @@ export default function Dashboard() {
             viewMode={viewMode}
           />
 
-          {/* Mobile FAB for Add Expense */}
-          <div className="md:hidden fixed bottom-20 right-4 z-40 flex flex-col gap-3 items-end">
+          {/* Mobile Floating Add Button above glass dock */}
+          <div className="md:hidden fixed bottom-[88px] right-4 z-40">
             <button
               onClick={() => {
                 setScannedData(null);
                 setIsModalOpen(true);
               }}
-              className="group flex items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-3.5 font-bold text-primary-foreground shadow-[0_0_20px_rgba(var(--primary),0.4)] hover:shadow-[0_0_30px_rgba(var(--primary),0.6)] active:scale-95 transition-all duration-300 relative overflow-hidden"
+              className="flex items-center justify-center gap-1.5 rounded-full bg-white text-[#0c0e22] px-4 py-3 text-sm font-bold shadow-[0_10px_30px_rgba(37,99,255,0.45)] active:scale-95 transition-transform"
             >
-              <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out" />
-              <div className="absolute inset-0 animate-ping opacity-20 bg-white rounded-2xl" />
-              <IndianRupee className="h-5 w-5 transition-transform duration-300 group-hover:rotate-12 group-hover:scale-110 relative z-10" />
-              <span className="relative z-10">Add Expense</span>
+              <IndianRupee className="h-4 w-4" />
+              Add
             </button>
           </div>
         </>
