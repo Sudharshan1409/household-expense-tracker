@@ -1,6 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { format } from "date-fns";
 
 interface PacingChartProps {
   transactions: any[];
@@ -10,11 +9,10 @@ interface PacingChartProps {
   currentUserId?: string | null;
   selectedMonth: string; // "YYYY-MM" format
   fixedCategories?: string[];
+  viewMode: "individual" | "household";
 }
 
-export function PacingChart({ transactions, prevTransactions, budget, overallBudget, currentUserId, selectedMonth, fixedCategories = [] }: PacingChartProps) {
-  const [viewMode, setViewMode] = useState<"household" | "individual">("household");
-
+export function PacingChart({ transactions, prevTransactions, budget, overallBudget, currentUserId, selectedMonth, fixedCategories = [], viewMode }: PacingChartProps) {
   const chartData = useMemo(() => {
     // Determine the number of days in the selected month
     const [yearStr, monthStr] = selectedMonth.split("-");
@@ -91,7 +89,7 @@ export function PacingChart({ transactions, prevTransactions, budget, overallBud
     }
 
     return data;
-  }, [transactions, prevTransactions, budget, overallBudget, currentUserId, selectedMonth, viewMode]);
+  }, [transactions, prevTransactions, budget, overallBudget, currentUserId, selectedMonth, fixedCategories, viewMode]);
 
   // Determine if we are currently "losing" the race
   const isLosing = useMemo(() => {
@@ -117,27 +115,11 @@ export function PacingChart({ transactions, prevTransactions, budget, overallBud
       <div className="p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
           <div>
-            <div className="flex items-center gap-3">
-              <h2 className="text-xl font-semibold tracking-tight">Pacing Chart 🏎️👻</h2>
-              <div className="flex bg-muted/50 p-0.5 rounded-lg border border-border/50">
-                <button
-                  onClick={() => setViewMode("household")}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all ${viewMode === "household" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                  Household
-                </button>
-                <button
-                  onClick={() => setViewMode("individual")}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all ${viewMode === "individual" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                  My Spend
-                </button>
-              </div>
-            </div>
+            <h2 className="text-xl font-semibold tracking-tight">Pacing Chart 🏎️👻</h2>
             <p className="text-sm text-muted-foreground mt-1">
               {hasGhost 
-                ? `Racing against your ${hasIdeal && hasPrev ? "ideal pace and last month" : hasIdeal ? "ideal pace" : "last month"}.` 
-                : "Tracking your monthly spend."}
+                ? `Racing against ${viewMode === "individual" ? "your" : "the household"} ${hasIdeal && hasPrev ? "ideal pace and last month" : hasIdeal ? "ideal pace" : "last month"}.` 
+                : `Tracking ${viewMode === "individual" ? "your" : "household"} monthly spend.`}
               {fixedCategories.length > 0 && (
                 <span className="block mt-0.5 text-[11px] opacity-70">* Fixed expenses are excluded from pacing</span>
               )}

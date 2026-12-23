@@ -11,9 +11,10 @@ interface DailyAvgModalProps {
   currentUserId: string | null;
   selectedMonth: string;
   currentDay: number;
+  viewMode: "individual" | "household";
 }
 
-export function DailyAvgModal({ isOpen, onClose, transactions, fixedCategories, currentUserId, selectedMonth, currentDay }: DailyAvgModalProps) {
+export function DailyAvgModal({ isOpen, onClose, transactions, fixedCategories, currentUserId, selectedMonth, currentDay, viewMode }: DailyAvgModalProps) {
   const chartData = useMemo(() => {
     if (!isOpen) return [];
 
@@ -22,8 +23,10 @@ export function DailyAvgModal({ isOpen, onClose, transactions, fixedCategories, 
     const dailyMap: Record<string, number> = {};
     expenseTxs.forEach(tx => {
       const dateStr = format(new Date(tx.date || tx.createdAt), "yyyy-MM-dd");
-      const myShare = tx.isShared ? (tx.splits?.[currentUserId || ""] || 0) : (tx.paidBy === currentUserId ? tx.amount : 0);
-      dailyMap[dateStr] = (dailyMap[dateStr] || 0) + myShare;
+      const share = viewMode === "household"
+        ? (tx.amount || 0)
+        : (tx.isShared ? (tx.splits?.[currentUserId || ""] || 0) : (tx.paidBy === currentUserId ? tx.amount : 0));
+      dailyMap[dateStr] = (dailyMap[dateStr] || 0) + share;
     });
 
     const [year, month] = selectedMonth.split("-").map(Number);
@@ -41,15 +44,15 @@ export function DailyAvgModal({ isOpen, onClose, transactions, fixedCategories, 
     }
 
     return data;
-  }, [transactions, fixedCategories, currentUserId, selectedMonth, currentDay, isOpen]);
+  }, [transactions, fixedCategories, currentUserId, selectedMonth, currentDay, isOpen, viewMode]);
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-3xl sm:max-w-3xl w-[95vw] !ring-0 border-none bg-background/95 backdrop-blur-md shadow-2xl">
         <DialogHeader>
-          <DialogTitle>Your Daily Spend Trend</DialogTitle>
+          <DialogTitle>{viewMode === "individual" ? "Your Daily Spend Trend" : "Household Daily Spend Trend"}</DialogTitle>
           <DialogDescription>
-            Daily breakdown of your variable expenses for this month.
+            Daily breakdown of {viewMode === "individual" ? "your" : "household"} variable expenses for this month.
           </DialogDescription>
         </DialogHeader>
 
