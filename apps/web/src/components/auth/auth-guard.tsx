@@ -5,6 +5,7 @@ import { getCurrentUser, fetchAuthSession, signOut } from "aws-amplify/auth";
 import { Hub } from "aws-amplify/utils";
 import { useRouter, usePathname } from "next/navigation";
 import { getUserHouseholds } from "@/actions/household";
+import { PageLoader } from "@/components/ui/page-loader";
 import { toast } from "sonner";
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -86,12 +87,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   }
 
   if (isAuthenticated === null) {
-    // Show nothing or a subtle loading state while checking
-    return (
-      <div className="flex h-screen w-screen items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
+    return <PageLoader title="Loading FundTrack..." fullScreen />;
   }
 
   if (isAuthenticated === false && !pathname.startsWith("/auth")) {

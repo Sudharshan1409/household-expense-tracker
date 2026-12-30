@@ -785,7 +785,10 @@ export default function TagsAndEventsPage() {
                   </div>
                   {isEventTxsLoading ? (
                     <div className="p-10 flex justify-center">
-                      <div className="w-7 h-7 rounded-full border-4 border-primary border-t-transparent animate-spin" />
+                      <div className="relative flex items-center justify-center h-12 w-12">
+                        <div className="absolute inset-0 rounded-full border-2 border-white/10 border-t-cyan-300 border-r-violet-400 animate-spin" />
+                        <img src="/fundtrack-mark.png" alt="FundTrack" className="relative h-6 w-6 object-contain animate-pulse" />
+                      </div>
                     </div>
                   ) : visibleEventTxs.length === 0 ? (
                     <div className="p-10 text-center text-white/55 text-sm flex flex-col items-center gap-2">
@@ -990,7 +993,10 @@ export default function TagsAndEventsPage() {
                 <div className="glass-card rounded-[28px] overflow-hidden">
                   {isTagTxsLoading ? (
                     <div className="p-12 flex justify-center">
-                      <div className="w-8 h-8 rounded-full border-4 border-primary border-t-transparent animate-spin" />
+                      <div className="relative flex items-center justify-center h-12 w-12">
+                        <div className="absolute inset-0 rounded-full border-2 border-white/10 border-t-cyan-300 border-r-violet-400 animate-spin" />
+                        <img src="/fundtrack-mark.png" alt="FundTrack" className="relative h-6 w-6 object-contain animate-pulse" />
+                      </div>
                     </div>
                   ) : tagTxs.length === 0 ? (
                     <div className="p-12 text-center text-white/55 flex flex-col items-center gap-3">

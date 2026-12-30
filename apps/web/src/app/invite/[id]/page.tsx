@@ -77,9 +77,12 @@ export default function InvitePage({ params }: { params: Promise<{ id: string }>
         {status === "loading" && (
           <div className="space-y-4">
             <div className="flex justify-center">
-              <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+              <div className="relative flex items-center justify-center h-14 w-14">
+                <div className="absolute inset-0 rounded-full border-2 border-white/10 border-t-cyan-300 border-r-violet-400 animate-spin" />
+                <img src="/fundtrack-mark.png" alt="FundTrack" className="relative h-7 w-7 object-contain animate-pulse" />
+              </div>
             </div>
-            <p className="text-muted-foreground">Loading invitation details...</p>
+            <p className="text-white/60 text-sm">Loading invitation details...</p>
           </div>
         )}
 
