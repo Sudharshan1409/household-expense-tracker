@@ -468,6 +468,11 @@ export default function Dashboard() {
       {/* Top Meta & Utility Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-wrap">
+          <img
+            src="/fundtrack-mark.png"
+            alt="FundTrack"
+            className="md:hidden h-6 w-6 object-contain shrink-0 drop-shadow-[0_0_10px_rgba(56,189,248,0.4)]"
+          />
           <span className="text-xs sm:text-sm font-medium text-white/70">
             {clockLabel?.date || format(new Date(year, month - 1), "MMMM yyyy")}
           </span>

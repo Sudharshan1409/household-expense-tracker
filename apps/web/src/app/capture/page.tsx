@@ -44,6 +44,10 @@ function toISTInput(tsMs: number): string {
   return `${y}-${m}-${d}T${hh}:${mm}`;
 }
 
+function sortNewestFirst(list: NativeCapturedItem[]): NativeCapturedItem[] {
+  return [...list].sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0));
+}
+
 export default function CapturePage() {
   const { activeHousehold, isLoading: isHouseholdLoading, currentUserId } = useHousehold();
   const { refreshCaptures } = useAppAlerts();
@@ -73,7 +77,7 @@ export default function CapturePage() {
       const plugin = getHouseholdNative();
       if (plugin) {
         const res = await plugin.getCapturedTransactions();
-        setItems(Array.isArray(res?.items) ? res.items : []);
+        setItems(Array.isArray(res?.items) ? sortNewestFirst(res.items) : []);
       }
       await refreshCaptures();
     } catch (err) {
@@ -143,7 +147,7 @@ export default function CapturePage() {
     if (!plugin) return;
     try {
       await plugin.openNotificationListenerSettings();
-      toast("Enable Household Tracker in Notification Access, then return here.");
+      toast("Enable FundTrack in Notification Access, then return here.");
     } catch {
       toast.error("Could not open system settings");
     }
@@ -155,7 +159,7 @@ export default function CapturePage() {
     setIsScanning(true);
     try {
       const res = await plugin.scanRecentSms({ days: 7 });
-      setItems(Array.isArray(res?.items) ? res.items : []);
+      setItems(Array.isArray(res?.items) ? sortNewestFirst(res.items) : []);
       await refreshCaptures();
       toast.success(
         res.added > 0
@@ -386,7 +390,7 @@ export default function CapturePage() {
             <div>
               <h2 className="text-sm font-semibold text-white">Native Capture Runs in the Android App</h2>
               <p className="text-xs text-white/55">
-                Install the updated Household Tracker APK to auto-capture SMS &amp; UPI alerts. You can still test SMS parsing below!
+                Install the updated FundTrack APK to auto-capture SMS &amp; UPI alerts. You can still test SMS parsing below!
               </p>
             </div>
           </div>

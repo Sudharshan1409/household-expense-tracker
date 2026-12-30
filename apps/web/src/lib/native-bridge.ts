@@ -108,7 +108,7 @@ export async function showSystemNotification(opts: {
     Notification.permission === "granted"
   ) {
     try {
-      const n = new Notification(opts.title, { body: opts.body, icon: "/logo.jpg" });
+      const n = new Notification(opts.title, { body: opts.body, icon: "/icon-192.png" });
       if (opts.route) {
         n.onclick = () => {
           window.focus();

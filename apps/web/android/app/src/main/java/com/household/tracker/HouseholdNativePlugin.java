@@ -242,7 +242,7 @@ public class HouseholdNativePlugin extends Plugin {
     @PluginMethod
     public void showLocalNotification(PluginCall call) {
         int id = call.getInt("id", (int) (System.currentTimeMillis() % 100000));
-        String title = call.getString("title", "Household Tracker");
+        String title = call.getString("title", "FundTrack");
         String body = call.getString("body", "");
         String route = call.getString("route", "/notifications");
         String channel = call.getString("channel", NotificationHelper.CHANNEL_HOUSEHOLD);

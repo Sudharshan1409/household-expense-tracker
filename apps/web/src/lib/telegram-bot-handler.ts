@@ -126,7 +126,7 @@ export async function handleTelegramUpdate(update: any) {
           }
         }));
 
-        await sendMessage(chatId, `🎉 <b>Welcome, ${userName}!</b>\nYour Telegram account is now securely linked to your Household Expense Tracker!\n\nType <code>hi</code> anytime to start recording expenses or viewing monthly stats!`, {
+        await sendMessage(chatId, `🎉 <b>Welcome, ${userName}!</b>\nYour Telegram account is now securely linked to <b>FundTrack</b>!\n\nType <code>hi</code> anytime to start recording expenses or viewing monthly stats!`, {
           reply_markup: {
             inline_keyboard: [
               [{ text: "➕ Add Expense", callback_data: "ACTION_EXPENSE" }, { text: "💰 Add Income", callback_data: "ACTION_INCOME" }],
@@ -136,7 +136,7 @@ export async function handleTelegramUpdate(update: any) {
         });
         return;
       } else if (parts !== "/start") {
-        await sendMessage(chatId, `❌ <b>Invalid or expired pairing code.</b>\nPlease open your Household Expense Tracker app → <b>Settings → Manage Household → Telegram</b> to generate a new link.`);
+        await sendMessage(chatId, `❌ <b>Invalid or expired pairing code.</b>\nPlease open your FundTrack app → <b>Settings → Manage Household → Telegram</b> to generate a new link.`);
         return;
       }
     }
@@ -153,7 +153,7 @@ export async function handleTelegramUpdate(update: any) {
 
   const profile = userRes.Item;
   if (!profile) {
-    await sendMessage(chatId, `🔒 <b>Account Not Linked</b>\nTo use this bot, please log into your Household Expense Tracker web app, go to <b>Settings → Manage Household → Telegram</b>, and tap <b>Generate Telegram Pairing Link</b>.`);
+    await sendMessage(chatId, `🔒 <b>Account Not Linked</b>\nTo use this bot, please log into your FundTrack web app, go to <b>Settings → Manage Household → Telegram</b>, and tap <b>Generate Telegram Pairing Link</b>.`);
     return;
   }
 

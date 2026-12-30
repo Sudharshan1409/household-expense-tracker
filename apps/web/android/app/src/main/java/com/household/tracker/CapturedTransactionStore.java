@@ -90,10 +90,20 @@ public final class CapturedTransactionStore {
             }
 
             JSONArray next = new JSONArray();
-            next.put(obj);
+            boolean inserted = false;
             for (int i = 0; i < existing.length() && next.length() < MAX_ITEMS; i++) {
                 JSONObject it = existing.optJSONObject(i);
-                if (it != null) next.put(it);
+                if (it == null) continue;
+                if (!inserted && timestampMs >= it.optLong("timestampMs", 0)) {
+                    next.put(obj);
+                    inserted = true;
+                }
+                if (next.length() < MAX_ITEMS) {
+                    next.put(it);
+                }
+            }
+            if (!inserted && next.length() < MAX_ITEMS) {
+                next.put(obj);
             }
 
             SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);

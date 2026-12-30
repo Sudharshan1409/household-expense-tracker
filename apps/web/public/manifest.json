@@ -1,21 +1,21 @@
 {
-  "name": "Household Tracker",
-  "short_name": "Expenses",
-  "description": "Track shared household expenses seamlessly.",
+  "name": "FundTrack",
+  "short_name": "FundTrack",
+  "description": "Smart household & personal expense tracking with auto-capture.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#000000",
+  "background_color": "#06071c",
+  "theme_color": "#090a19",
   "icons": [
     {
-      "src": "/logo.jpg",
+      "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/jpeg"
+      "type": "image/png"
     },
     {
-      "src": "/logo.jpg",
+      "src": "/fundtrack-logo.png",
       "sizes": "512x512",
-      "type": "image/jpeg"
+      "type": "image/png"
     }
   ]
 }

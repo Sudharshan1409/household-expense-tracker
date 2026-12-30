@@ -29,9 +29,13 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "Household Finance Tracker",
-  description: "Track your shared expenses easily.",
+  title: "FundTrack",
+  description: "Track your personal & household finances effortlessly.",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/fundtrack-mark.png",
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export const viewport = {

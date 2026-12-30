@@ -42,11 +42,13 @@ export function Sidebar() {
   return (
     <aside className="hidden md:flex sticky top-0 h-screen w-64 shrink-0 flex-col border-r border-white/10 bg-[#0b0d20]/70 backdrop-blur-2xl">
       <div className="flex h-16 items-center gap-3 border-b border-white/8 px-6">
-        <div className="relative rounded-xl p-[1.5px] bg-gradient-to-tr from-blue-500 via-violet-500 to-pink-500 shadow-[0_0_20px_rgba(124,58,237,0.35)]">
-          <img src="/logo.jpg" alt="Logo" className="w-7 h-7 rounded-[10px] block object-cover" />
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] border border-white/10 shadow-[0_0_24px_rgba(56,189,248,0.22)]">
+          <img src="/fundtrack-mark.png" alt="FundTrack" className="w-7 h-7 object-contain" />
         </div>
         <div className="leading-tight">
-          <span className="font-semibold tracking-tight text-white block text-sm">Household</span>
+          <span className="font-bold tracking-tight text-white block text-sm">
+            Fund<span className="text-cyan-300">Track</span>
+          </span>
           <span className="text-[11px] text-white/45 font-medium">Expense Tracker</span>
         </div>
       </div>

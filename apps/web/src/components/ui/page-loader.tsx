@@ -1,13 +1,16 @@
-import { Loader2 } from "lucide-react";
-
 export function PageLoader({ title = "Loading data..." }: { title?: string }) {
   return (
     <div className="flex flex-col items-center justify-center min-h-[50vh] space-y-4">
-      <div className="relative">
-        <div className="absolute inset-0 rounded-full blur-xl bg-primary/20 animate-pulse" />
-        <Loader2 className="h-12 w-12 text-primary animate-spin relative z-10" />
+      <div className="relative flex items-center justify-center h-20 w-20">
+        <div className="absolute inset-0 rounded-full border-2 border-white/10 border-t-cyan-300 border-r-violet-400 animate-spin" />
+        <div className="absolute inset-2 rounded-full bg-cyan-400/15 blur-xl animate-pulse" />
+        <img
+          src="/fundtrack-mark.png"
+          alt="FundTrack"
+          className="relative h-10 w-10 object-contain animate-pulse"
+        />
       </div>
-      <p className="text-muted-foreground animate-pulse font-medium">{title}</p>
+      <p className="text-white/60 animate-pulse text-sm font-medium">{title}</p>
     </div>
   );
 }
