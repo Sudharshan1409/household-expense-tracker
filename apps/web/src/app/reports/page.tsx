@@ -11,6 +11,7 @@ import { PageLoader } from "@/components/ui/page-loader";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
 import { getRecentTransactions, getMonthlySummaries, getTransactionsFromDate } from "@/actions/transaction";
 import { getHouseholdMembers } from "@/actions/household";
+import { getEvents } from "@/actions/event";
 import { computeDebtStatus } from "@/lib/finance";
 import { getISTMonthString, escapeCSVField, formatINR } from "@/lib/format";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend, LineChart, Line, XAxis, YAxis, CartesianGrid, BarChart, Bar } from "recharts";
@@ -31,10 +32,11 @@ export default function ReportsPage() {
   const [selectedMonth, setSelectedMonth] = useState<string>(getISTMonthString());
   const [viewMode, setViewMode] = useState<"individual" | "household">("individual");
   const [spendType, setSpendType] = useState<"all" | "variable">("variable");
+  const [excludeEvents, setExcludeEvents] = useState(true);
 
   const getExportRows = () => {
     const isInd = viewMode === "individual";
-    return transactions
+    return scopedTransactions
       .map((t: any) => {
         const isInc = t.transactionType === "INCOME";
         const share = isInd
@@ -156,6 +158,11 @@ export default function ReportsPage() {
     activeHousehold?.householdId
   );
 
+  const { data: events = [], isLoading: isEventsLoading } = useAuthSWR(
+    getEvents,
+    activeHousehold?.householdId
+  );
+
   const debtsList: any[] = activeHousehold?.metadata?.debts || [];
   const { data: allDebtHistoryTxs = [] } = useAuthSWR(
     getTransactionsFromDate,
@@ -163,7 +170,17 @@ export default function ReportsPage() {
     ["2000-01-01"]
   );
 
-  const isLoading = isTxLoading || isMembersLoading;
+  const isLoading = isTxLoading || isMembersLoading || isEventsLoading;
+
+  const excludedEventSet = new Set(
+    events.filter((e: any) => e.excludeFromMonthlyBudget).map((e: any) => e.id)
+  );
+  const scopedTransactions = excludeEvents
+    ? transactions.filter((tx: any) => !(tx.eventId && excludedEventSet.has(tx.eventId)))
+    : transactions;
+  const scopedPrevTransactions = excludeEvents
+    ? prevTransactions.filter((tx: any) => !(tx.eventId && excludedEventSet.has(tx.eventId)))
+    : prevTransactions;
 
   const getMemberName = (id: string) => {
     if (id === currentUserId) return "You";
@@ -176,8 +193,8 @@ export default function ReportsPage() {
   }
 
   // --- Data Crunching ---
-  const expenseTxs = transactions.filter(tx => tx.transactionType !== "INCOME");
-  const incomeTxs = transactions.filter(tx => tx.transactionType === "INCOME");
+  const expenseTxs = scopedTransactions.filter(tx => tx.transactionType !== "INCOME");
+  const incomeTxs = scopedTransactions.filter(tx => tx.transactionType === "INCOME");
 
   const getSpendShare = (tx: any) => viewMode === "household" ? tx.amount : (tx.isShared ? (tx.splits?.[currentUserId || ""] || 0) : (tx.paidBy === currentUserId ? tx.amount : 0));
   const getIncomeShare = (tx: any) => viewMode === "household" ? tx.amount : (tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? tx.amount : 0));
@@ -187,8 +204,8 @@ export default function ReportsPage() {
   const mySavings = myIncome - mySpend;
   
   // Month-over-Month logic
-  const prevExpenseTxs = prevTransactions.filter(tx => tx.transactionType !== "INCOME");
-  const prevIncomeTxs = prevTransactions.filter(tx => tx.transactionType === "INCOME");
+  const prevExpenseTxs = scopedPrevTransactions.filter(tx => tx.transactionType !== "INCOME");
+  const prevIncomeTxs = scopedPrevTransactions.filter(tx => tx.transactionType === "INCOME");
   const prevMySpend = prevExpenseTxs.reduce((sum, tx) => sum + getSpendShare(tx), 0);
   const prevMyIncome = prevIncomeTxs.reduce((sum, tx) => sum + getIncomeShare(tx), 0);
   
@@ -369,6 +386,30 @@ export default function ReportsPage() {
                 }`}
               >
                 Variable Only
+              </button>
+            </div>
+          )}
+          {excludedEventSet.size > 0 && (
+            <div className="flex bg-muted/50 p-1 rounded-lg border">
+              <button
+                onClick={() => setExcludeEvents(true)}
+                className={`px-3 py-1.5 text-sm font-medium rounded-md transition-all ${
+                  excludeEvents
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Exclude Events
+              </button>
+              <button
+                onClick={() => setExcludeEvents(false)}
+                className={`px-3 py-1.5 text-sm font-medium rounded-md transition-all ${
+                  !excludeEvents
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                All
               </button>
             </div>
           )}

@@ -328,9 +328,9 @@ export default function DebtPlannerPage() {
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-2">
-                <label className="text-sm font-medium">Debt Name</label>
+                <label className="text-sm font-medium text-white/85">Debt Name</label>
                 <input 
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                   placeholder="e.g. HDFC Car Loan"
                   value={newName}
                   onChange={e => setNewName(e.target.value)}
@@ -338,21 +338,21 @@ export default function DebtPlannerPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Current Balance (₹)</label>
+                  <label className="text-sm font-medium text-white/85">Current Balance (₹)</label>
                   <input 
                     type="number"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                     placeholder="100000"
                     value={newBalance}
                     onChange={e => setNewBalance(e.target.value)}
                   />
                 </div>
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Interest Rate (%)</label>
+                  <label className="text-sm font-medium text-white/85">Interest Rate (%)</label>
                   <input 
                     type="number"
                     step="0.1"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                     placeholder="10.5"
                     value={newInterest}
                     onChange={e => setNewInterest(e.target.value)}
@@ -360,10 +360,10 @@ export default function DebtPlannerPage() {
                 </div>
               </div>
               <div className="grid gap-2">
-                <label className="text-sm font-medium">Minimum Monthly Payment (₹)</label>
+                <label className="text-sm font-medium text-white/85">Minimum Monthly Payment (₹)</label>
                 <input 
                   type="number"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                   placeholder="5000"
                   value={newMinPayment}
                   onChange={e => setNewMinPayment(e.target.value)}
@@ -386,9 +386,9 @@ export default function DebtPlannerPage() {
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="grid gap-2">
-                <label className="text-sm font-medium">Debt Name</label>
+                <label className="text-sm font-medium text-white/85">Debt Name</label>
                 <input 
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                   placeholder="e.g. HDFC Car Loan"
                   value={newName}
                   onChange={e => setNewName(e.target.value)}
@@ -396,21 +396,21 @@ export default function DebtPlannerPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Interest Rate (%)</label>
+                  <label className="text-sm font-medium text-white/85">Interest Rate (%)</label>
                   <input 
                     type="number"
                     step="0.1"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                     placeholder="10.5"
                     value={newInterest}
                     onChange={e => setNewInterest(e.target.value)}
                   />
                 </div>
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Minimum Monthly Payment (₹)</label>
+                  <label className="text-sm font-medium text-white/85">Minimum Monthly Payment (₹)</label>
                   <input 
                     type="number"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                     placeholder="5000"
                     value={newMinPayment}
                     onChange={e => setNewMinPayment(e.target.value)}
@@ -471,19 +471,19 @@ export default function DebtPlannerPage() {
               <div className="absolute top-0 right-0 p-8 opacity-5">
                 <TrendingDown className="h-32 w-32" />
               </div>
-              <CardHeader className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-2">
+              <CardHeader className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-2 relative z-10">
                 <div>
-                  <CardTitle className="text-red-500 flex items-center gap-2">
-                    <CalendarClock className="h-5 w-5" />
+                  <CardTitle className="text-white flex items-center gap-2">
+                    <CalendarClock className="h-5 w-5 text-rose-200" />
                     Debt-Free Projection
                   </CardTitle>
-                  <CardDescription className="mt-1.5">
+                  <CardDescription className="mt-1.5 text-white/70">
                     Based on the Avalanche method (paying minimums + prioritizing high interest).
                   </CardDescription>
                   <div className="mt-5 flex flex-col gap-2 min-w-[250px]">
                     <div className="flex justify-between text-sm">
-                      <label className="font-medium text-foreground">Extra Monthly Payment:</label>
-                      <span className="font-bold text-red-600 dark:text-red-400">+₹{extraAvalancheBudget.toLocaleString()}</span>
+                      <label className="font-medium text-white/85">Extra Monthly Payment:</label>
+                      <span className="font-bold text-rose-200 tabular-nums">+₹{extraAvalancheBudget.toLocaleString("en-IN")}</span>
                     </div>
                     <input 
                       type="range" 
@@ -492,44 +492,50 @@ export default function DebtPlannerPage() {
                       step="500"
                       value={extraAvalancheBudget} 
                       onChange={(e) => setExtraAvalancheBudget(parseFloat(e.target.value))}
-                      className="w-full h-2 bg-red-500/20 rounded-lg appearance-none cursor-pointer accent-red-500"
+                      className="w-full h-2 bg-white/15 rounded-lg appearance-none cursor-pointer accent-rose-300"
                     />
-                    <span className="text-xs text-muted-foreground">Slide to see how much faster you can become debt-free.</span>
+                    <span className="text-xs text-white/55">Slide to see how much faster you can become debt-free.</span>
                   </div>
                 </div>
-                <div className="inline-flex flex-col items-start md:items-end bg-red-500/10 border border-red-500/20 px-4 py-2 rounded-xl backdrop-blur-sm">
-                  <span className="text-[11px] uppercase tracking-wider font-bold text-red-600 dark:text-red-400 mb-0.5">Debt Free By</span>
-                  <span className="text-xl md:text-2xl font-black text-red-600 dark:text-red-400 leading-none">{debtFreeDate}</span>
+                <div className="inline-flex flex-col items-start md:items-end bg-white/12 border border-white/20 px-4 py-2.5 rounded-2xl backdrop-blur-md">
+                  <span className="text-[11px] uppercase tracking-wider font-semibold text-rose-200/90 mb-0.5">Debt Free By</span>
+                  <span className="text-xl md:text-2xl font-bold text-white leading-none tabular-nums">{debtFreeDate}</span>
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="relative z-10">
                 <div className="w-full h-[220px] md:h-[260px] mt-2">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={projection} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                       <defs>
                         {debts.map((debt, index) => {
-                          const colors = ["#ef4444", "#f97316", "#0ea5e9", "#84cc16", "#a855f7", "#eab308"];
+                          const colors = ["#fb7185", "#fb923c", "#38bdf8", "#a3e635", "#c084fc", "#facc15"];
                           const color = colors[index % colors.length];
                           return (
                             <linearGradient key={`gradient-${debt.id}`} id={`color-${debt.id}`} x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor={color} stopOpacity={0.4}/>
-                              <stop offset="95%" stopColor={color} stopOpacity={0}/>
+                              <stop offset="5%" stopColor={color} stopOpacity={0.45}/>
+                              <stop offset="95%" stopColor={color} stopOpacity={0.02}/>
                             </linearGradient>
                           );
                         })}
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(128, 128, 128, 0.2)" />
-                      <XAxis dataKey="month" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
-                      <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `₹${(value/1000)}k`} />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255, 255, 255, 0.1)" />
+                      <XAxis dataKey="month" stroke="rgba(255,255,255,0.55)" fontSize={12} tickLine={false} axisLine={false} />
+                      <YAxis stroke="rgba(255,255,255,0.55)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `₹${(value/1000)}k`} />
                       <RechartsTooltip 
-                        contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '8px', color: 'hsl(var(--foreground))' }}
+                        contentStyle={{
+                          backgroundColor: "rgba(18, 14, 42, 0.94)",
+                          border: "1px solid rgba(255,255,255,0.16)",
+                          borderRadius: "12px",
+                          color: "#fff",
+                          fontSize: "12px",
+                        }}
                         formatter={(value: any, name: any) => {
                           if (name === "balance") return null;
                           return [`₹${Number(value).toLocaleString('en-IN')}`, name];
                         }}
                       />
                       {debts.map((debt, index) => {
-                        const colors = ["#ef4444", "#f97316", "#0ea5e9", "#84cc16", "#a855f7", "#eab308"];
+                        const colors = ["#fb7185", "#fb923c", "#38bdf8", "#a3e635", "#c084fc", "#facc15"];
                         const color = colors[index % colors.length];
                         return (
                           <Area 
@@ -552,10 +558,10 @@ export default function DebtPlannerPage() {
           )}
 
           {isDebtFree && (
-            <div className="bg-emerald-500/10 border border-emerald-500/20 p-8 rounded-xl text-center">
-              <CheckCircle2 className="h-12 w-12 text-emerald-500 mx-auto mb-4" />
-              <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mb-2">You are Debt Free!</h3>
-              <p className="text-emerald-600/80">All tracked loans have been paid off. Incredible job!</p>
+            <div className="hero-emerald rounded-[28px] p-8 text-center text-white">
+              <CheckCircle2 className="h-12 w-12 text-emerald-200 mx-auto mb-4" />
+              <h3 className="text-2xl font-bold mb-2">You are Debt Free!</h3>
+              <p className="text-emerald-100/80">All tracked loans have been paid off. Incredible job!</p>
             </div>
           )}
 
@@ -573,23 +579,23 @@ export default function DebtPlannerPage() {
                 >
                   <CardHeader className="pb-2 flex flex-row items-start justify-between">
                     <div>
-                      <CardTitle className="text-lg flex items-center gap-2">
-                        <Landmark className="h-5 w-5 text-muted-foreground" />
+                      <CardTitle className="text-lg flex items-center gap-2 text-white">
+                        <Landmark className="h-5 w-5 text-indigo-300" />
                         {debt.name}
                       </CardTitle>
-                      <CardDescription className="mt-1">
+                      <CardDescription className="mt-1 text-white/55 tabular-nums">
                         {debt.interestRate}% APR
                       </CardDescription>
                     </div>
                     <div className="flex -mt-2 -mr-2">
-                      <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-primary" onClick={(e) => {
+                      <Button variant="ghost" size="icon" className="text-white/55 hover:text-white hover:bg-white/10" onClick={(e) => {
                         e.stopPropagation();
                         setHistoryDebtId(debt.id);
                         setIsHistoryOpen(true);
                       }}>
                         <History className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-primary" onClick={(e) => {
+                      <Button variant="ghost" size="icon" className="text-white/55 hover:text-white hover:bg-white/10" onClick={(e) => {
                         e.stopPropagation();
                         setEditDebtId(debt.id);
                         setNewName(debt.name);
@@ -599,7 +605,7 @@ export default function DebtPlannerPage() {
                       }}>
                         <Edit2 className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={(e) => {
+                      <Button variant="ghost" size="icon" className="text-white/55 hover:text-rose-300 hover:bg-rose-500/15" onClick={(e) => {
                         e.stopPropagation();
                         setDebtToDelete(debt);
                       }}>
@@ -610,24 +616,24 @@ export default function DebtPlannerPage() {
                   <CardContent className="pb-4">
                     <div className="mb-4">
                       <div className="flex justify-between items-end mb-1">
-                        <span className="text-2xl font-bold">₹{Math.round(status.currentBalance).toLocaleString('en-IN')}</span>
-                        <span className="text-sm text-muted-foreground">left</span>
+                        <span className="text-2xl font-bold text-white tabular-nums">₹{Math.round(status.currentBalance).toLocaleString('en-IN')}</span>
+                        <span className="text-sm text-white/55">left</span>
                       </div>
                       {status.accruedInterest > 0 && (
-                        <p className="text-[10px] text-muted-foreground mb-2 -mt-1 text-red-400/80">
+                        <p className="text-[11px] mb-2 -mt-0.5 text-rose-300/85 tabular-nums">
                           Includes ₹{Math.round(status.accruedInterest).toLocaleString('en-IN')} interest since last payment
                         </p>
                       )}
-                      <Progress value={status.progress} className="w-full" trackClassName="h-2 bg-secondary" indicatorClassName={isPaidOff ? "bg-emerald-500" : "bg-red-500"} />
-                      <div className="flex justify-between text-xs text-muted-foreground mt-2">
+                      <Progress value={status.progress} className="w-full" trackClassName="h-2 bg-white/12" indicatorClassName={isPaidOff ? "bg-emerald-400" : "bg-rose-400"} />
+                      <div className="flex justify-between text-xs text-white/55 mt-2 tabular-nums">
                         <span>Started: ₹{debt.originalBalance.toLocaleString('en-IN')}</span>
                         <span>{status.progress.toFixed(1)}% Paid</span>
                       </div>
                     </div>
 
-                    <div className="border-t pt-4 space-y-3">
+                    <div className="border-t border-white/10 pt-4 space-y-3">
                       <div className="flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
-                        <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Min. Monthly Pay</p>
+                        <p className="text-[10px] uppercase font-bold text-white/55 tracking-wider">Min. Monthly Pay</p>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -638,7 +644,7 @@ export default function DebtPlannerPage() {
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
-                          <p className="font-semibold text-sm tabular-nums min-w-[78px] text-center">
+                          <p className="font-semibold text-sm text-white tabular-nums min-w-[78px] text-center">
                             ₹{Number(debt.minimumPayment || 0).toLocaleString('en-IN')}
                           </p>
                           <button
@@ -654,12 +660,12 @@ export default function DebtPlannerPage() {
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">Principal Paid</p>
-                          <p className="font-semibold text-sm text-emerald-500 tabular-nums">₹{Math.round(status.totalPrincipalPaid).toLocaleString('en-IN')}</p>
+                          <p className="text-[10px] uppercase font-bold text-white/55 tracking-wider mb-1">Principal Paid</p>
+                          <p className="font-semibold text-sm text-emerald-300 tabular-nums">₹{Math.round(status.totalPrincipalPaid).toLocaleString('en-IN')}</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">Interest Paid</p>
-                          <p className="font-semibold text-sm text-red-400 tabular-nums">₹{Math.round(status.totalInterestPaid).toLocaleString('en-IN')}</p>
+                          <p className="text-[10px] uppercase font-bold text-white/55 tracking-wider mb-1">Interest Paid</p>
+                          <p className="font-semibold text-sm text-rose-300 tabular-nums">₹{Math.round(status.totalInterestPaid).toLocaleString('en-IN')}</p>
                         </div>
                       </div>
                     </div>
@@ -670,13 +676,15 @@ export default function DebtPlannerPage() {
           </div>
         </>
       ) : (
-        <div className="text-center py-20 border-2 border-dashed rounded-xl border-border/50 bg-muted/10">
-          <CreditCard className="h-12 w-12 mx-auto text-muted-foreground opacity-20 mb-4" />
-          <h3 className="text-lg font-medium text-foreground mb-1">No debts tracked</h3>
-          <p className="text-muted-foreground text-sm max-w-sm mx-auto mb-6">
-            Add a loan or credit card to start tracking your payoff journey and see when you'll be debt-free.
+        <div className="glass-card rounded-[28px] text-center py-20 border border-dashed border-white/15">
+          <CreditCard className="h-12 w-12 mx-auto text-indigo-300/40 mb-4" />
+          <h3 className="text-lg font-semibold text-white mb-1">No debts tracked</h3>
+          <p className="text-white/55 text-sm max-w-sm mx-auto mb-6">
+            Add a loan or credit card to start tracking your payoff journey and see when you&apos;ll be debt-free.
           </p>
-          <Button onClick={() => setIsAddOpen(true)}>Add Your First Debt</Button>
+          <Button onClick={() => setIsAddOpen(true)} className="rounded-full bg-white text-[#0c0e22] hover:bg-white/90 font-semibold">
+            Add Your First Debt
+          </Button>
         </div>
       )}
 

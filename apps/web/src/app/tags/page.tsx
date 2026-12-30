@@ -8,7 +8,7 @@ import { useHousehold } from "@/components/providers/household-provider";
 import { HouseholdSwitcher } from "@/components/household/household-switcher";
 import { deleteHouseholdTag, addHouseholdTag, getHouseholdMembers } from "@/actions/household";
 import { getTransactionsByTag, removeTagFromHouseholdTransactions } from "@/actions/transaction";
-import { getEvents, getTransactionsByEvent, updateEvent, deleteEvent } from "@/actions/event";
+import { getEvents, getEventSpendSummaries, getTransactionsByEvent, updateEvent, deleteEvent } from "@/actions/event";
 import { EventModal } from "@/components/events/event-modal";
 import { TransactionDetailsModal } from "@/components/transactions/transaction-details-modal";
 import { PageLoader } from "@/components/ui/page-loader";
@@ -82,6 +82,11 @@ export default function TagsAndEventsPage() {
 
   const { data: events = [], isLoading: isEventsLoading, mutate: mutateEvents } = useAuthSWR(
     getEvents,
+    activeHousehold?.householdId
+  );
+
+  const { data: eventSummaries = {}, mutate: mutateEventSummaries } = useAuthSWR(
+    getEventSpendSummaries,
     activeHousehold?.householdId
   );
 
@@ -205,6 +210,7 @@ export default function TagsAndEventsPage() {
       toast.success(`Deleted "${ev.name}" (transactions kept & unlinked)`);
       setSelectedEventId(null);
       await mutateEvents();
+      await mutateEventSummaries();
     } catch {
       toast.error("Failed to delete event");
     } finally {
@@ -300,43 +306,86 @@ export default function TagsAndEventsPage() {
         : status === "UPCOMING"
           ? "bg-sky-500/20 text-sky-200 border border-sky-400/30"
           : "bg-white/10 text-white/60 border border-white/12";
+    const summary = eventSummaries[ev.id];
+    const spentVal = summary
+      ? isIndividual
+        ? Number(summary.byMemberExpense?.[currentUserId || ""] || 0)
+        : Number(summary.totalExpense || 0)
+      : 0;
+    const incomeVal = summary
+      ? isIndividual
+        ? Number(summary.byMemberIncome?.[currentUserId || ""] || 0)
+        : Number(summary.totalIncome || 0)
+      : 0;
+    const netVal = spentVal - incomeVal;
+    const budgetVal = Number(ev.budget || 0);
+    const pct = budgetVal > 0 ? Math.min(100, (spentVal / budgetVal) * 100) : 0;
 
     return (
       <button
         key={ev.id}
         type="button"
         onClick={() => setSelectedEventId(ev.id)}
-        className={`w-full text-left rounded-2xl border p-3.5 transition-all flex items-center gap-3 ${
+        className={`w-full text-left rounded-2xl border p-3.5 transition-all space-y-2.5 ${
           isSelected
             ? "bg-white/14 border-white/35 shadow-lg"
             : "bg-white/[0.045] border-white/[0.09] hover:bg-white/[0.09]"
         }`}
       >
-        <div
-          className="h-11 w-11 rounded-2xl flex items-center justify-center text-xl shrink-0 border border-white/15"
-          style={{ backgroundColor: `${ev.color || "#3b82f6"}30` }}
-        >
-          {ev.emoji || "🎉"}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-sm text-white truncate">{ev.name}</span>
+        <div className="flex items-center gap-3">
+          <div
+            className="h-11 w-11 rounded-2xl flex items-center justify-center text-xl shrink-0 border border-white/15"
+            style={{ backgroundColor: `${ev.color || "#3b82f6"}30` }}
+          >
+            {ev.emoji || "🎉"}
           </div>
-          <p className="text-[11px] text-white/55 truncate mt-0.5">
-            {formatEventDateRange(ev.startDate, ev.endDate)}
-          </p>
-          <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${badgeClass}`}>
-              {status === "ACTIVE" ? "Live" : status === "UPCOMING" ? "Upcoming" : "Completed"}
-            </span>
-            {ev.excludeFromMonthlyBudget && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-indigo-500/20 text-indigo-200 border border-indigo-400/25">
-                Excluded
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-sm text-white truncate">{ev.name}</span>
+              {summary && (spentVal > 0 || incomeVal > 0) && (
+                <span className="text-xs font-bold text-white tabular-nums shrink-0">
+                  {netVal < 0 ? "+" : ""}
+                  {formatINR(Math.abs(netVal))}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-white/55 truncate mt-0.5">
+              {formatEventDateRange(ev.startDate, ev.endDate)}
+            </p>
+            <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${badgeClass}`}>
+                {status === "ACTIVE" ? "Live" : status === "UPCOMING" ? "Upcoming" : "Completed"}
               </span>
-            )}
+              {ev.excludeFromMonthlyBudget && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-indigo-500/20 text-indigo-200 border border-indigo-400/25">
+                  Excluded
+                </span>
+              )}
+              {summary && summary.count > 0 && (
+                <span className="text-[10px] text-white/45 tabular-nums">
+                  {summary.count} tx
+                </span>
+              )}
+            </div>
           </div>
+          <ChevronRight className={`h-4 w-4 shrink-0 ${isSelected ? "text-white" : "text-white/35"}`} />
         </div>
-        <ChevronRight className={`h-4 w-4 shrink-0 ${isSelected ? "text-white" : "text-white/35"}`} />
+        {budgetVal > 0 && summary && (
+          <div className="space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  spentVal > budgetVal ? "bg-rose-400" : spentVal / budgetVal > 0.8 ? "bg-amber-300" : "bg-emerald-300"
+                }`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <div className="flex justify-between text-[10px] text-white/50 tabular-nums">
+              <span>{formatINR(spentVal)} spent</span>
+              <span>{formatINR(budgetVal)} budget</span>
+            </div>
+          </div>
+        )}
       </button>
     );
   };
@@ -1018,6 +1067,7 @@ export default function TagsAndEventsPage() {
           existingEvent={editingEvent}
           onSuccess={async (saved) => {
             await mutateEvents();
+            await mutateEventSummaries();
             setSelectedEventId(saved.id);
           }}
         />
@@ -1032,12 +1082,14 @@ export default function TagsAndEventsPage() {
           householdId={activeHousehold.householdId}
           onDelete={() => {
             mutateEventTxs();
+            mutateEventSummaries();
             mutateTagTxs();
             setIsTxModalOpen(false);
           }}
           onUpdate={(updatedTx) => {
             setSelectedTx(updatedTx);
             mutateEventTxs();
+            mutateEventSummaries();
             mutateTagTxs();
           }}
         />

@@ -8,6 +8,7 @@ import {
   computeDebtStatus,
   getUpcomingBills,
   buildUpcomingBillsDailySeries,
+  getOverdueBills,
 } from "../finance.ts";
 import { getISTMonthKey, escapeCSVField } from "../format.ts";
 
@@ -140,4 +141,23 @@ test("getUpcomingBills handles month rollover, paid skip, and short-month clampi
   assert.equal(series.length, 7);
   assert.equal(series[0].amount, 999);
   assert.equal(series[3].amount, 20000);
+});
+
+test("getOverdueBills returns only unpaid past-due expense templates in current IST month", () => {
+  // 2026-12-15T10:00:00Z is 2026-12-15 15:30 IST
+  const now = new Date("2026-12-15T10:00:00.000Z");
+  const templates = [
+    { id: "1", description: "Rent", amount: 20000, transactionType: "EXPENSE", dueDay: 5 },
+    { id: "2", description: "WiFi", amount: 999, transactionType: "EXPENSE", dueDay: 12, lastPaidMonth: "2026-11" },
+    { id: "3", description: "Paid Bill", amount: 500, transactionType: "EXPENSE", dueDay: 3, lastPaidMonth: "2026-12" },
+    { id: "4", description: "Due Today", amount: 1200, transactionType: "EXPENSE", dueDay: 15 },
+    { id: "5", description: "Future", amount: 300, transactionType: "EXPENSE", dueDay: 20 },
+    { id: "6", description: "Salary", amount: 50000, transactionType: "INCOME", dueDay: 1 },
+  ];
+  const overdue = getOverdueBills(templates, now);
+  assert.equal(overdue.length, 2);
+  assert.equal(overdue[0].description, "Rent");
+  assert.equal(overdue[0].daysOverdue, 10);
+  assert.equal(overdue[1].description, "WiFi");
+  assert.equal(overdue[1].daysOverdue, 3);
 });

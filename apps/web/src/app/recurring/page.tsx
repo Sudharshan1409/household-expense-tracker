@@ -5,7 +5,7 @@ import { useHousehold } from "@/components/providers/household-provider";
 import { HouseholdSwitcher } from "@/components/household/household-switcher";
 import { Button } from "@/components/ui/button";
 import { PageLoader } from "@/components/ui/page-loader";
-import { Repeat, Plus, Play, Trash2, Edit2, MoreHorizontal, CheckCircle2, CalendarClock } from "lucide-react";
+import { Repeat, Plus, Play, Trash2, Edit2, MoreHorizontal, CheckCircle2, CalendarClock, AlertTriangle } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,7 +29,7 @@ import { TemplateModal } from "@/components/recurring/recurring-modal";
 import { AddExpenseModal } from "@/components/transactions/add-expense-modal";
 import { getCategoryStyle } from "@/lib/category-style";
 import { getISTMonthString, formatINR } from "@/lib/format";
-import { buildUpcomingBillsDailySeries } from "@/lib/finance";
+import { buildUpcomingBillsDailySeries, getOverdueBills } from "@/lib/finance";
 import {
   ResponsiveContainer,
   BarChart,
@@ -86,6 +86,9 @@ export default function RecurringPage() {
   const upcomingSeries = buildUpcomingBillsDailySeries(templates, new Date(), 7);
   const upcoming7Total = upcomingSeries.reduce((sum, d) => sum + d.amount, 0);
   const hasDueDates = templates.some((t: any) => t.transactionType !== "INCOME" && t.dueDay);
+  const overdueBills = getOverdueBills(templates, new Date());
+  const overdueTotal = overdueBills.reduce((sum, b) => sum + b.amount, 0);
+  const overdueById = new Map(overdueBills.map((b) => [b.templateId, b]));
 
   return (
     <div className="space-y-6">
@@ -122,9 +125,17 @@ export default function RecurringPage() {
               </div>
               <div className="text-3xl sm:text-4xl font-bold tabular-nums">{formatINR(totalStillDue)}</div>
             </div>
-            <span className={`rounded-full px-3.5 py-1 text-xs font-semibold ${openExpenseTemplates.length === 0 ? "status-lime" : "status-amber"}`}>
-              {openExpenseTemplates.length === 0 ? "All caught up" : `${openExpenseTemplates.length} open`}
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {overdueBills.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-semibold status-rose tabular-nums">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  {overdueBills.length} overdue • {formatINR(overdueTotal)}
+                </span>
+              )}
+              <span className={`rounded-full px-3.5 py-1 text-xs font-semibold ${openExpenseTemplates.length === 0 ? "status-lime" : "status-amber"}`}>
+                {openExpenseTemplates.length === 0 ? "All caught up" : `${openExpenseTemplates.length} open`}
+              </span>
+            </div>
           </div>
         </div>
       )}
@@ -229,11 +240,15 @@ export default function RecurringPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="font-semibold text-white truncate">{tpl.description}</h3>
-                        {isPaid && (
+                        {isPaid ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 px-2 py-0.5 text-[10px] font-semibold">
                             <CheckCircle2 className="h-3 w-3" /> Paid
                           </span>
-                        )}
+                        ) : overdueById.has(tpl.id) ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-400/35 text-rose-200 px-2 py-0.5 text-[10px] font-semibold tabular-nums">
+                            <AlertTriangle className="h-3 w-3" /> Overdue {overdueById.get(tpl.id)!.daysOverdue}d
+                          </span>
+                        ) : null}
                       </div>
                       <p className="text-xs text-white/55 truncate mt-0.5 tabular-nums">
                         {formatINR(Number(tpl.amount || 0))} • {tpl.category}

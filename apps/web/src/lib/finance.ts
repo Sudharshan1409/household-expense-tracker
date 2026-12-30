@@ -303,3 +303,49 @@ export function buildUpcomingBillsDailySeries(
   }
   return series;
 }
+
+export interface OverdueBillEntry {
+  templateId?: string;
+  description: string;
+  amount: number;
+  dueDay: number;
+  effectiveDueDay: number;
+  daysOverdue: number;
+  monthKey: string;
+}
+
+/**
+ * Returns unpaid expense templates whose dueDay already passed earlier in the current IST month.
+ */
+export function getOverdueBills(
+  templates: RecurringBillLike[],
+  now: Date = new Date()
+): OverdueBillEntry[] {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  const year = ist.getUTCFullYear();
+  const month = ist.getUTCMonth();
+  const todayDay = ist.getUTCDate();
+  const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
+  const overdue: OverdueBillEntry[] = [];
+  for (const tpl of templates) {
+    if (tpl.transactionType === "INCOME") continue;
+    if (!tpl.dueDay || tpl.dueDay < 1 || tpl.dueDay > 31) continue;
+    if (tpl.lastPaidMonth === monthKey) continue;
+    const effectiveDueDay = Math.min(tpl.dueDay, daysInMonth);
+    if (effectiveDueDay < todayDay) {
+      overdue.push({
+        templateId: tpl.id,
+        description: tpl.description || "Bill",
+        amount: Number(tpl.amount || 0),
+        dueDay: tpl.dueDay,
+        effectiveDueDay,
+        daysOverdue: todayDay - effectiveDueDay,
+        monthKey,
+      });
+    }
+  }
+
+  return overdue.sort((a, b) => b.daysOverdue - a.daysOverdue);
+}

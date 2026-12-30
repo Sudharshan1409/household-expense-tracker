@@ -46,6 +46,7 @@ export default function BudgetsPage() {
   const [increaseInput, setIncreaseInput] = useState("");
   const [isClearIncreaseDialogOpen, setIsClearIncreaseDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"variable" | "fixed">("variable");
+  const [allocationMode, setAllocationMode] = useState<"individual" | "household">("individual");
   const [moveFromCat, setMoveFromCat] = useState("");
   const [moveToCat, setMoveToCat] = useState("");
   const [moveAmount, setMoveAmount] = useState(0);
@@ -662,43 +663,70 @@ export default function BudgetsPage() {
 
       {/* 100-Dot Income Allocation Matrix */}
       {(() => {
-        const myMonthlyIncome = transactions
+        const isAllocInd = allocationMode === "individual";
+        const scopedIncome = transactions
           .filter((tx) => tx.transactionType === "INCOME")
           .reduce((sum: number, tx: any) => {
-            const share = tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? Number(tx.amount || 0) : 0);
+            const share = isAllocInd
+              ? tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? Number(tx.amount || 0) : 0)
+              : Number(tx.amount || 0);
             return sum + Number(share || 0);
           }, 0);
-        const myFixedSpend = Math.max(0, grossTotalMySpend - totalMySpend);
-        const variableBudgetsSum = (activeHousehold?.categories || [])
-          .filter((cat: string) => !fixedCategories.includes(cat))
-          .reduce((sum: number, cat: string) => sum + Number(categoryBudgets[cat] || 0), 0);
-        const variableAllocated = variableBudgetsSum > 0 ? variableBudgetsSum : myBudgetNum;
+        const scopedFixedSpend = isAllocInd
+          ? Math.max(0, grossTotalMySpend - totalMySpend)
+          : Math.max(0, grossTotalHouseholdSpend - totalHouseholdSpend);
+        const variableCats = (activeHousehold?.categories || []).filter(
+          (cat: string) => !fixedCategories.includes(cat)
+        );
+        const variableBudgetsSum = isAllocInd
+          ? variableCats.reduce((sum: number, cat: string) => sum + Number(categoryBudgets[cat] || 0), 0)
+          : mems.reduce(
+              (mSum: number, m: any) =>
+                mSum +
+                variableCats.reduce(
+                  (cSum: number, cat: string) => cSum + Number(m?.categoryBudgets?.[cat] || 0),
+                  0
+                ),
+              0
+            );
+        const variableAllocated =
+          variableBudgetsSum > 0
+            ? variableBudgetsSum
+            : isAllocInd
+              ? myBudgetNum
+              : overallBudgetNum;
         const debtMinimumsSum = (activeHousehold?.metadata?.debts || []).reduce(
           (sum: number, d: any) => sum + Number(d.minimumPayment || 0),
           0
         );
-        const totalAllocated = myFixedSpend + variableAllocated + debtMinimumsSum;
-        const base = myMonthlyIncome > 0 ? myMonthlyIncome : totalAllocated;
-        const hasIncome = myMonthlyIncome > 0;
-        const freeAmount = hasIncome ? myMonthlyIncome - totalAllocated : 0;
-        const isOverAllocated = hasIncome && totalAllocated > myMonthlyIncome;
-
-        if (base <= 0) return null;
+        const totalAllocated = scopedFixedSpend + variableAllocated + debtMinimumsSum;
+        const base = scopedIncome > 0 ? scopedIncome : totalAllocated;
+        const hasIncome = scopedIncome > 0;
+        const freeAmount = hasIncome ? scopedIncome - totalAllocated : 0;
+        const isOverAllocated = hasIncome && totalAllocated > scopedIncome;
 
         const segments = [
-          { key: "fixed", label: "Fixed Bills", amount: myFixedSpend, color: "#60a5fa" },
-          { key: "variable", label: variableBudgetsSum > 0 ? "Variable Budgets" : "Monthly Budget", amount: variableAllocated, color: "#a78bfa" },
+          { key: "fixed", label: "Fixed Bills", amount: scopedFixedSpend, color: "#60a5fa" },
+          {
+            key: "variable",
+            label: variableBudgetsSum > 0 ? "Variable Budgets" : "Monthly Budget",
+            amount: variableAllocated,
+            color: "#a78bfa",
+          },
           { key: "debt", label: "Debt Mins", amount: debtMinimumsSum, color: "#fbbf24" },
           ...(hasIncome && freeAmount > 0
             ? [{ key: "free", label: "Free / Savings", amount: freeAmount, color: "#34d399" }]
             : []),
         ].filter((s) => s.amount > 0);
 
-        const dotCounts = segments.map((s) => ({
-          ...s,
-          pct: (s.amount / base) * 100,
-          dots: Math.floor((s.amount / base) * 100),
-        }));
+        const dotCounts =
+          base > 0
+            ? segments.map((s) => ({
+                ...s,
+                pct: (s.amount / base) * 100,
+                dots: Math.floor((s.amount / base) * 100),
+              }))
+            : [];
         let remainder = 100 - dotCounts.reduce((s, d) => s + d.dots, 0);
         const byFraction = [...dotCounts].sort(
           (a, b) => (b.pct - Math.floor(b.pct)) - (a.pct - Math.floor(a.pct))
@@ -708,10 +736,9 @@ export default function BudgetsPage() {
           remainder -= 1;
         }
         const dots: Array<{ color: string; label: string }> = [];
-        if (isOverAllocated) {
-          // Show proportional share of totalAllocated, highlighting excess dots in rose
+        if (base > 0 && isOverAllocated) {
           const allocatedTotal = totalAllocated || 1;
-          const overRatio = Math.min(1, (totalAllocated - myMonthlyIncome) / allocatedTotal);
+          const overRatio = Math.min(1, (totalAllocated - scopedIncome) / allocatedTotal);
           const overDots = Math.max(1, Math.round(overRatio * 100));
           const okDots = 100 - overDots;
           let remainingOk = okDots;
@@ -739,6 +766,8 @@ export default function BudgetsPage() {
           }
         }
 
+        if (base <= 0) return null;
+
         return (
           <div className="glass-card rounded-[28px] p-5 sm:p-6 space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -746,17 +775,39 @@ export default function BudgetsPage() {
                 <h2 className="text-lg sm:text-xl font-semibold text-white">Income Allocation</h2>
                 <p className="text-xs text-white/55 mt-0.5">
                   {hasIncome
-                    ? `Every dot = 1% of your ₹${Math.round(myMonthlyIncome).toLocaleString("en-IN")} income in ${selectedMonth}`
-                    : "No income logged this month — showing share of planned commitments"}
+                    ? `Every dot = 1% of ${isAllocInd ? "your" : "household"} ₹${Math.round(scopedIncome).toLocaleString("en-IN")} income in ${selectedMonth}`
+                    : `No ${isAllocInd ? "personal" : "household"} income logged — showing share of planned commitments`}
                 </p>
               </div>
-              {hasIncome && (
-                <span className={`rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${isOverAllocated ? "status-rose" : "status-lime"}`}>
-                  {isOverAllocated
-                    ? `Over by ₹${Math.round(Math.abs(freeAmount)).toLocaleString("en-IN")}`
-                    : `₹${Math.round(freeAmount).toLocaleString("en-IN")} free`}
-                </span>
-              )}
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex rounded-full border border-white/12 bg-white/[0.05] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setAllocationMode("individual")}
+                    className={`px-3 py-1 text-[11px] font-semibold rounded-full transition-all ${
+                      isAllocInd ? "bg-white text-[#0c0e22]" : "text-white/65 hover:text-white"
+                    }`}
+                  >
+                    My Share
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAllocationMode("household")}
+                    className={`px-3 py-1 text-[11px] font-semibold rounded-full transition-all ${
+                      !isAllocInd ? "bg-white text-[#0c0e22]" : "text-white/65 hover:text-white"
+                    }`}
+                  >
+                    Household
+                  </button>
+                </div>
+                {hasIncome && (
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${isOverAllocated ? "status-rose" : "status-lime"}`}>
+                    {isOverAllocated
+                      ? `Over by ₹${Math.round(Math.abs(freeAmount)).toLocaleString("en-IN")}`
+                      : `₹${Math.round(freeAmount).toLocaleString("en-IN")} free`}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-6 items-start sm:items-center">

@@ -24,7 +24,7 @@ import { useAuthSWR } from "@/hooks/use-auth-swr";
 import { getRecentTransactions, createTransaction } from "@/actions/transaction";
 import { getEvents } from "@/actions/event";
 import { getTemplates } from "@/actions/recurring";
-import { getUpcomingBills } from "@/lib/finance";
+import { getUpcomingBills, getOverdueBills } from "@/lib/finance";
 import { AddExpenseModal, ScannedReceiptData } from "@/components/transactions/add-expense-modal";
 import { TransactionDetailsModal } from "@/components/transactions/transaction-details-modal";
 import { useHousehold } from "@/components/providers/household-provider";
@@ -437,6 +437,12 @@ export default function Dashboard() {
   if (activeBudget > 0 && isCurrentMonth && budgetRemaining > 0) {
     tickerItems.push(`${daysLeft} day${daysLeft === 1 ? "" : "s"} left in ${monthLabel}`);
   }
+  const overdueBillsNow = getOverdueBills(recurringTemplates, new Date());
+  overdueBillsNow.slice(0, 2).forEach((bill) => {
+    tickerItems.unshift(
+      `${bill.description} (${formatINR(bill.amount)}) overdue by ${bill.daysOverdue}d`
+    );
+  });
   const upcomingBillsSoon = getUpcomingBills(recurringTemplates, new Date(), 4);
   upcomingBillsSoon.slice(0, 2).forEach((bill) => {
     const when =

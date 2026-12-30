@@ -255,3 +255,96 @@ export async function deleteEvent(idToken: string, householdId: string, eventId:
 
   return true;
 }
+
+export interface EventSpendSummary {
+  totalExpense: number;
+  totalIncome: number;
+  byMemberExpense: Record<string, number>;
+  byMemberIncome: Record<string, number>;
+  count: number;
+}
+
+/**
+ * Fetches lightweight spend/income aggregates for all events in parallel
+ * so event list cards can display totals and budget bars without N+1 client requests.
+ */
+export async function getEventSpendSummaries(
+  idToken: string,
+  householdId: string
+): Promise<Record<string, EventSpendSummary>> {
+  const user = await verifyToken(idToken);
+  await verifyHouseholdMember(user.userId, householdId);
+
+  const eventRes = await db.send(
+    new QueryCommand({
+      TableName: TABLE_NAME,
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :skPrefix)",
+      ExpressionAttributeValues: {
+        ":pk": `HOUSEHOLD#${householdId}`,
+        ":skPrefix": "EVENT#",
+      },
+      ProjectionExpression: "id",
+    })
+  );
+
+  const eventIds: string[] = (eventRes.Items || [])
+    .map((item: any) => item.id)
+    .filter((id: any): id is string => typeof id === "string" && id.length > 0);
+
+  const summaries: Record<string, EventSpendSummary> = {};
+
+  await Promise.all(
+    eventIds.map(async (eventId) => {
+      const summary: EventSpendSummary = {
+        totalExpense: 0,
+        totalIncome: 0,
+        byMemberExpense: {},
+        byMemberIncome: {},
+        count: 0,
+      };
+      let lastKey: any = undefined;
+      do {
+        const res = await db.send(
+          new QueryCommand({
+            TableName: TABLE_NAME,
+            KeyConditionExpression: "PK = :pk AND begins_with(SK, :skPrefix)",
+            ExpressionAttributeValues: {
+              ":pk": `HOUSEHOLD#${householdId}#EVENT#${eventId}`,
+              ":skPrefix": "TRANSACTION#",
+            },
+            ProjectionExpression: "amount, transactionType, isShared, splits, paidBy",
+            ExclusiveStartKey: lastKey,
+          })
+        );
+        for (const tx of res.Items || []) {
+          const amount = Number(tx.amount || 0);
+          summary.count += 1;
+          if (tx.transactionType === "INCOME") {
+            summary.totalIncome += amount;
+            if (tx.isShared && tx.splits) {
+              for (const [uid, val] of Object.entries(tx.splits)) {
+                summary.byMemberIncome[uid] = (summary.byMemberIncome[uid] || 0) + Number(val ?? 0);
+              }
+            } else if (tx.paidBy) {
+              summary.byMemberIncome[tx.paidBy] = (summary.byMemberIncome[tx.paidBy] || 0) + amount;
+            }
+          } else {
+            summary.totalExpense += amount;
+            if (tx.isShared && tx.splits) {
+              for (const [uid, val] of Object.entries(tx.splits)) {
+                summary.byMemberExpense[uid] = (summary.byMemberExpense[uid] || 0) + Number(val ?? 0);
+              }
+            } else if (tx.paidBy) {
+              summary.byMemberExpense[tx.paidBy] = (summary.byMemberExpense[tx.paidBy] || 0) + amount;
+            }
+          }
+        }
+        lastKey = res.LastEvaluatedKey;
+      } while (lastKey);
+
+      summaries[eventId] = summary;
+    })
+  );
+
+  return summaries;
+}
