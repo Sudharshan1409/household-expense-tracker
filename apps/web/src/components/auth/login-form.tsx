@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Button } from "@/components/ui/button";
 import { signInWithRedirect, getCurrentUser, signOut } from "aws-amplify/auth";
 import { useRouter } from "next/navigation";
 
@@ -36,13 +35,13 @@ export function LoginForm() {
 
   return (
     <div className="grid gap-4">
-      <Button
-        variant="outline"
-        className="w-full h-11 rounded-full bg-white text-[#0c0e22] hover:bg-white/90 border-0 font-semibold shadow-lg"
+      <button
+        type="button"
+        className="inline-flex items-center justify-center gap-2.5 w-full h-12 rounded-full bg-white text-[#0c0e22] hover:bg-white/90 font-semibold text-sm shadow-[0_8px_28px_rgba(255,255,255,0.14)] transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer"
         onClick={handleGoogleLogin}
         disabled={isLoading}
       >
-        <svg className="mr-2 h-4 w-4" viewBox="0 0 24 24">
+        <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24">
           <path
             d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
             fill="#4285F4"
@@ -62,7 +61,7 @@ export function LoginForm() {
           <path d="M1 1h22v22H1z" fill="none" />
         </svg>
         {isLoading ? "Signing in..." : "Continue with Google"}
-      </Button>
+      </button>
     </div>
   );
 }
