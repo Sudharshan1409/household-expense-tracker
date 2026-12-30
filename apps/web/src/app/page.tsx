@@ -23,6 +23,8 @@ import {
 import { useAuthSWR } from "@/hooks/use-auth-swr";
 import { getRecentTransactions, createTransaction } from "@/actions/transaction";
 import { getEvents } from "@/actions/event";
+import { getTemplates } from "@/actions/recurring";
+import { getUpcomingBills } from "@/lib/finance";
 import { AddExpenseModal, ScannedReceiptData } from "@/components/transactions/add-expense-modal";
 import { TransactionDetailsModal } from "@/components/transactions/transaction-details-modal";
 import { useHousehold } from "@/components/providers/household-provider";
@@ -220,9 +222,10 @@ export default function Dashboard() {
     [1000, prevMonthString]
   );
 
-  const { data: events = [] } = useAuthSWR(getEvents, activeHousehold?.householdId);
+  const { data: events = [], isLoading: isEventsLoading } = useAuthSWR(getEvents, activeHousehold?.householdId);
+  const { data: recurringTemplates = [] } = useAuthSWR(getTemplates, activeHousehold?.householdId);
 
-  const isLoadingTx = isTxLoading || isPrevTxLoading;
+  const isLoadingTx = isTxLoading || isPrevTxLoading || isEventsLoading;
 
   const handleTransactionSuccess = () => {
     mutateTx();
@@ -434,6 +437,16 @@ export default function Dashboard() {
   if (activeBudget > 0 && isCurrentMonth && budgetRemaining > 0) {
     tickerItems.push(`${daysLeft} day${daysLeft === 1 ? "" : "s"} left in ${monthLabel}`);
   }
+  const upcomingBillsSoon = getUpcomingBills(recurringTemplates, new Date(), 4);
+  upcomingBillsSoon.slice(0, 2).forEach((bill) => {
+    const when =
+      bill.daysUntil === 0
+        ? "today"
+        : bill.daysUntil === 1
+          ? "tomorrow"
+          : `in ${bill.daysUntil} days`;
+    tickerItems.push(`${bill.description} (${formatINR(bill.amount)}) due ${when}`);
+  });
   const activeTickerIdx = tickerItems.length > 0 ? tickerIndex % tickerItems.length : 0;
 
   const otherTotal = categoryRows.slice(6).reduce((s, c) => s + c.value, 0);

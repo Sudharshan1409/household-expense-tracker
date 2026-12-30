@@ -11,6 +11,7 @@ import {
   BatchWriteCommand,
   TransactWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
+import { deleteReceiptObjectsBestEffort } from "@/lib/s3-cleanup";
 import crypto from "node:crypto";
 
 /**
@@ -212,8 +213,8 @@ async function batchDeleteKeys(keys: Array<{ PK: string; SK: string }>) {
   }
 }
 
-async function queryAllPartitionKeys(pk: string): Promise<Array<{ PK: string; SK: string }>> {
-  const keys: Array<{ PK: string; SK: string }> = [];
+async function queryAllPartitionKeys(pk: string): Promise<Array<{ PK: string; SK: string; receiptUrl?: string }>> {
+  const keys: Array<{ PK: string; SK: string; receiptUrl?: string }> = [];
   let lastKey: any = undefined;
   do {
     const res = await db.send(
@@ -221,12 +222,12 @@ async function queryAllPartitionKeys(pk: string): Promise<Array<{ PK: string; SK
         TableName: TABLE_NAME,
         KeyConditionExpression: "PK = :pk",
         ExpressionAttributeValues: { ":pk": pk },
-        ProjectionExpression: "PK, SK",
+        ProjectionExpression: "PK, SK, receiptUrl",
         ExclusiveStartKey: lastKey,
       })
     );
     for (const item of res.Items || []) {
-      keys.push({ PK: item.PK, SK: item.SK });
+      keys.push({ PK: item.PK, SK: item.SK, receiptUrl: item.receiptUrl });
     }
     lastKey = res.LastEvaluatedKey;
   } while (lastKey);
@@ -234,7 +235,7 @@ async function queryAllPartitionKeys(pk: string): Promise<Array<{ PK: string; SK
 }
 
 /**
- * Delete a household completely including all tag-partition items (Owner only).
+ * Delete a household completely including all tag/event-partition items and S3 receipts (Owner only).
  */
 export async function deleteHousehold(idToken: string, householdId: string) {
   const user = await verifyToken(idToken);
@@ -250,6 +251,9 @@ export async function deleteHousehold(idToken: string, householdId: string) {
   const tags: string[] = metaRes.Item?.tags || [];
 
   const mainKeys = await queryAllPartitionKeys(`HOUSEHOLD#${householdId}`);
+  const receiptUrls = mainKeys
+    .map((k) => k.receiptUrl)
+    .filter((u): u is string => Boolean(u));
   const eventIds = mainKeys
     .filter((k) => k.SK.startsWith("EVENT#"))
     .map((k) => k.SK.slice("EVENT#".length));
@@ -261,9 +265,14 @@ export async function deleteHousehold(idToken: string, householdId: string) {
     eventIds.map((eventId) => queryAllPartitionKeys(`HOUSEHOLD#${householdId}#EVENT#${eventId}`))
   );
 
-  const allKeys = [...mainKeys, ...tagKeyLists.flat(), ...eventKeyLists.flat()];
+  const allKeys = [...mainKeys, ...tagKeyLists.flat(), ...eventKeyLists.flat()].map(
+    ({ PK, SK }) => ({ PK, SK })
+  );
   if (allKeys.length > 0) {
     await batchDeleteKeys(allKeys);
+  }
+  if (receiptUrls.length > 0) {
+    await deleteReceiptObjectsBestEffort(receiptUrls, householdId);
   }
 
   return true;

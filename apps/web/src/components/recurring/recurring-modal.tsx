@@ -103,7 +103,7 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
     if (!amount || !description) return;
 
     const totalAmount = parseFloat(amount);
-    if (transactionType === "EXPENSE" && isShared) {
+    if (isShared) {
       if (splitType === "PERCENTAGE") {
         const totalPct = Object.values(splits).reduce((a, b) => a + b, 0);
         if (Math.abs(totalPct - 100) > 0.01) {
@@ -132,9 +132,9 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
         description,
         category: transactionType === "INCOME" ? "Income" : category,
         transactionType,
-        isShared: transactionType === "EXPENSE" ? isShared : false,
-        splitType: (transactionType === "EXPENSE" && isShared) ? splitType : "NONE",
-        splits: (transactionType === "EXPENSE" && isShared) ? splits : {},
+        isShared,
+        splitType: isShared ? splitType : "NONE",
+        splits: isShared ? splits : {},
         tags,
         linkedDebtId: (transactionType === "EXPENSE" && category.toLowerCase() === "loan" && linkedDebtId) ? linkedDebtId : undefined,
         dueDay: parsedDueDay && !Number.isNaN(parsedDueDay) ? parsedDueDay : undefined,
@@ -359,8 +359,7 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
             </div>
           </div>
 
-          {transactionType === "EXPENSE" && (
-            <div className="border rounded-xl overflow-hidden mt-4">
+          <div className="border rounded-xl overflow-hidden mt-4">
               <div 
                 className="flex items-center justify-between p-4 bg-muted/30 cursor-pointer"
                 onClick={() => setIsShared(!isShared)}
@@ -370,8 +369,14 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
                     <SplitSquareHorizontal className="h-4 w-4" />
                   </div>
                   <div>
-                    <h3 className="font-medium text-sm">Split this template</h3>
-                    <p className="text-xs text-muted-foreground">Share this recurring cost with members</p>
+                    <h3 className="font-medium text-sm">
+                      {transactionType === "INCOME" ? "Split this income" : "Split this template"}
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      {transactionType === "INCOME"
+                        ? "Divide this recurring income among household members"
+                        : "Share this recurring cost with members"}
+                    </p>
                   </div>
                 </div>
                 <div className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full">
@@ -393,8 +398,8 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
                         <TooltipContent>
                           <p className="w-[200px] text-sm">
                             <strong>Equally:</strong> Divided evenly among members.<br/>
-                            <strong>Percentage:</strong> You define the % each person pays.<br/>
-                            <strong>Exact:</strong> You define the exact ₹ amount each person pays.
+                            <strong>Percentage:</strong> You define the % each person {transactionType === "INCOME" ? "receives" : "pays"}.<br/>
+                            <strong>Exact:</strong> You define the exact ₹ amount each person {transactionType === "INCOME" ? "receives" : "pays"}.
                           </p>
                         </TooltipContent>
                       </Tooltip>
@@ -409,7 +414,13 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
                           className="flex-1"
                           onClick={() => {
                             setSplitType(type as any);
-                            setSplits({}); // reset splits on change
+                            if (type === "EQUAL") {
+                              const eq: Record<string, number> = {};
+                              members.forEach((m) => { eq[m.userId] = 0; });
+                              setSplits(eq);
+                            } else {
+                              setSplits({});
+                            }
                           }}
                         >
                           {type === "EQUAL" ? "Equally" : type === "PERCENTAGE" ? "Percentage" : "Exact"}
@@ -445,13 +456,12 @@ export function TemplateModal({ isOpen, onClose, householdId, onSuccess, existin
 
                   {splitType === "EQUAL" && (
                     <p className="text-sm text-muted-foreground text-center italic py-2">
-                      This template will be split equally among all {members.length} members when posted.
+                      This {transactionType === "INCOME" ? "income" : "template"} will be split equally among all {members.length} members when posted.
                     </p>
                   )}
                 </div>
               )}
             </div>
-          )}
 
           <div className="flex justify-end gap-3 pt-4 border-t mt-4 flex-shrink-0">
             <Button type="button" variant="outline" onClick={onClose}>

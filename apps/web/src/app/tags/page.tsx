@@ -129,10 +129,17 @@ export default function TagsAndEventsPage() {
 
   // Event detail metrics
   const eventExpenses = eventTxs.filter((tx: any) => tx.transactionType !== "INCOME");
+  const eventIncomes = eventTxs.filter((tx: any) => tx.transactionType === "INCOME");
+  const getIncomeShare = (tx: any) =>
+    isIndividual
+      ? tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? Number(tx.amount || 0) : 0)
+      : Number(tx.amount || 0);
   const visibleEventTxs = isIndividual
-    ? eventTxs.filter((tx: any) => getExpenseShare(tx) > 0 || (tx.transactionType === "INCOME" && (tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? tx.amount : 0)) > 0))
+    ? eventTxs.filter((tx: any) => getExpenseShare(tx) > 0 || (tx.transactionType === "INCOME" && getIncomeShare(tx) > 0))
     : eventTxs;
   const eventTotalSpent = eventExpenses.reduce((sum: number, tx: any) => sum + getExpenseShare(tx), 0);
+  const eventTotalIncome = eventIncomes.reduce((sum: number, tx: any) => sum + getIncomeShare(tx), 0);
+  const eventNetSpent = eventTotalSpent - eventTotalIncome;
   const eventBudget = selectedEvent?.budget || 0;
   const eventProgress = eventBudget > 0 ? (eventTotalSpent / eventBudget) * 100 : 0;
 
@@ -582,13 +589,31 @@ export default function TagsAndEventsPage() {
                     <div className="flex items-end justify-between gap-4 flex-wrap">
                       <div>
                         <p className="text-xs uppercase tracking-wider text-white/60">
-                          {isIndividual ? "Your Share Spent" : "Total Event Spend"}
+                          {eventTotalIncome > 0
+                            ? isIndividual
+                              ? "Your Net Event Cost"
+                              : "Net Event Cost"
+                            : isIndividual
+                              ? "Your Share Spent"
+                              : "Total Event Spend"}
                         </p>
-                        <p className="text-4xl font-bold tabular-nums mt-0.5">{formatINR(eventTotalSpent)}</p>
+                        <p className="text-4xl font-bold tabular-nums mt-0.5">
+                          {eventTotalIncome > 0 ? (
+                            <>
+                              {eventNetSpent < 0 ? "+" : ""}
+                              {formatINR(Math.abs(eventNetSpent))}
+                            </>
+                          ) : (
+                            formatINR(eventTotalSpent)
+                          )}
+                        </p>
                       </div>
                       {eventBudget > 0 && (
                         <div className="text-right tabular-nums">
-                          <p className="text-xs text-white/65">Budget: {formatINR(eventBudget)}</p>
+                          <p className="text-xs text-white/65">
+                            Budget: {formatINR(eventBudget)}
+                            {eventTotalIncome > 0 ? " (vs gross spend)" : ""}
+                          </p>
                           <p
                             className={`text-sm font-semibold ${
                               eventTotalSpent > eventBudget ? "text-rose-300" : "text-lime-200"
@@ -601,6 +626,33 @@ export default function TagsAndEventsPage() {
                         </div>
                       )}
                     </div>
+                    {eventTotalIncome > 0 && (
+                      <div className="grid grid-cols-3 gap-2.5 pt-1">
+                        <div className="glass-inner rounded-2xl p-3">
+                          <p className="text-[11px] font-medium text-white/60">Expenses</p>
+                          <p className="text-sm sm:text-base font-bold text-white tabular-nums mt-0.5">
+                            {formatINR(eventTotalSpent)}
+                          </p>
+                        </div>
+                        <div className="glass-inner rounded-2xl p-3">
+                          <p className="text-[11px] font-medium text-emerald-200/80">Income</p>
+                          <p className="text-sm sm:text-base font-bold text-emerald-300 tabular-nums mt-0.5">
+                            +{formatINR(eventTotalIncome)}
+                          </p>
+                        </div>
+                        <div className="glass-inner rounded-2xl p-3">
+                          <p className="text-[11px] font-medium text-white/60">Net</p>
+                          <p
+                            className={`text-sm sm:text-base font-bold tabular-nums mt-0.5 ${
+                              eventNetSpent <= 0 ? "text-emerald-300" : "text-indigo-100"
+                            }`}
+                          >
+                            {eventNetSpent < 0 ? "+" : ""}
+                            {formatINR(Math.abs(eventNetSpent))}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                     {eventBudget > 0 && (
                       <div className="h-2.5 w-full rounded-full bg-white/15 overflow-hidden">
                         <motion.div

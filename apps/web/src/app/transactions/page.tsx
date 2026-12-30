@@ -14,7 +14,7 @@ import { Search, Filter } from "lucide-react";
 import { useHousehold } from "@/components/providers/household-provider";
 import { HouseholdSwitcher } from "@/components/household/household-switcher";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
-import { getRecentTransactions, deleteTransaction, updateTransactionTags, getTransactionsFromDate } from "@/actions/transaction";
+import { getRecentTransactions, deleteTransaction, updateTransactionTags, updateTransactionEventLink, getTransactionsFromDate } from "@/actions/transaction";
 import { getHouseholdMembers, addHouseholdTag } from "@/actions/household";
 import { getEvents } from "@/actions/event";
 import { AddExpenseModal, ScannedReceiptData } from "@/components/transactions/add-expense-modal";
@@ -23,7 +23,7 @@ import { getCategoryStyle } from "@/lib/category-style";
 import { getISTMonthString, formatINRPrecise, escapeCSVField } from "@/lib/format";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Trash2, Tag, X, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trash2, Tag, X, Download, CalendarRange } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +45,7 @@ export default function TransactionsPage() {
   const [filterCategory, setFilterCategory] = useState("ALL");
   const [filterMember, setFilterMember] = useState("ALL");
   const [filterTag, setFilterTag] = useState("ALL");
+  const [filterEvent, setFilterEvent] = useState("ALL");
 
   // Default to current month in IST
   const [selectedMonth, setSelectedMonth] = useState<string>(getISTMonthString());
@@ -68,6 +69,7 @@ export default function TransactionsPage() {
   const [tempCategory, setTempCategory] = useState("ALL");
   const [tempMember, setTempMember] = useState("ALL");
   const [tempTag, setTempTag] = useState("ALL");
+  const [tempEvent, setTempEvent] = useState("ALL");
   const [tagSearchTerm, setTagSearchTerm] = useState("");
   const [tempMonth, setTempMonth] = useState<string>(getISTMonthString());
 
@@ -76,6 +78,7 @@ export default function TransactionsPage() {
     setFilterCategory(tempCategory);
     setFilterMember(tempMember);
     setFilterTag(tempTag);
+    setFilterEvent(tempEvent);
     if (monthChanged) {
       setSelectedMonth(tempMonth);
     }
@@ -87,12 +90,14 @@ export default function TransactionsPage() {
     setFilterCategory("ALL");
     setFilterMember("ALL");
     setFilterTag("ALL");
+    setFilterEvent("ALL");
     const m = getISTMonthString();
     setSelectedMonth(m);
     
     setTempCategory("ALL");
     setTempMember("ALL");
     setTempTag("ALL");
+    setTempEvent("ALL");
     setTempMonth(m);
     setCurrentPage(1);
   };
@@ -100,6 +105,7 @@ export default function TransactionsPage() {
   const activeFilterCount = (filterCategory !== "ALL" ? 1 : 0) + 
                             (filterMember !== "ALL" ? 1 : 0) + 
                             (filterTag !== "ALL" ? 1 : 0) + 
+                            (filterEvent !== "ALL" ? 1 : 0) +
                             (selectedMonth !== getISTMonthString() ? 1 : 0);
 
   // Pagination & Selection
@@ -107,6 +113,8 @@ export default function TransactionsPage() {
   const ITEMS_PER_PAGE = 30;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkTagModalOpen, setIsBulkTagModalOpen] = useState(false);
+  const [isBulkEventModalOpen, setIsBulkEventModalOpen] = useState(false);
+  const [bulkEventId, setBulkEventId] = useState<string>("NONE");
   const [isBulkDeleteAlertOpen, setIsBulkDeleteAlertOpen] = useState(false);
   const [bulkTagInput, setBulkTagInput] = useState("");
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
@@ -191,7 +199,10 @@ export default function TransactionsPage() {
     const matchesCategory = filterCategory === "ALL" || tx.category === filterCategory;
     const matchesMember = filterMember === "ALL" || tx.paidBy === filterMember;
     const matchesTag = filterTag === "ALL" || (tx.tags && tx.tags.includes(filterTag));
-    return matchesSearch && matchesCategory && matchesMember && matchesTag;
+    const matchesEvent =
+      filterEvent === "ALL" ||
+      (filterEvent === "NONE" ? !tx.eventId : tx.eventId === filterEvent);
+    return matchesSearch && matchesCategory && matchesMember && matchesTag && matchesEvent;
   });
 
   const totalPages = Math.ceil(filteredTransactions.length / ITEMS_PER_PAGE);
@@ -292,6 +303,40 @@ export default function TransactionsPage() {
     }
   };
 
+  const handleBulkAssignEvent = async () => {
+    if (!activeHousehold?.householdId || selectedIds.size === 0) return;
+
+    setIsBulkUpdating(true);
+    try {
+      const session = await fetchAuthSession();
+      const token = session.tokens?.idToken?.toString();
+      if (!token) return;
+
+      const targetEventId = bulkEventId === "NONE" ? undefined : bulkEventId;
+      const promises = Array.from(selectedIds).map(async (id) => {
+        const tx = transactions.find((t) => t.id === id);
+        if (tx) {
+          await updateTransactionEventLink(token, activeHousehold.householdId, tx.SK, targetEventId);
+        }
+      });
+      await Promise.all(promises);
+      const evName = targetEventId
+        ? events.find((e: any) => e.id === targetEventId)?.name || "event"
+        : null;
+      toast.success(
+        evName
+          ? `Assigned ${selectedIds.size} transaction${selectedIds.size === 1 ? "" : "s"} to "${evName}"`
+          : `Removed event from ${selectedIds.size} transaction${selectedIds.size === 1 ? "" : "s"}`
+      );
+      setIsBulkEventModalOpen(false);
+      await loadTransactions();
+    } catch {
+      toast.error("Failed to update events");
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  };
+
   if (isHouseholdLoading) {
     return <PageLoader title="Loading your household..." />;
   }
@@ -349,6 +394,7 @@ export default function TransactionsPage() {
             setTempCategory(filterCategory);
             setTempMember(filterMember);
             setTempTag(filterTag);
+            setTempEvent(filterEvent);
             setTempMonth(selectedMonth);
             setTagSearchTerm("");
           }
@@ -444,12 +490,39 @@ export default function TransactionsPage() {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="grid gap-2">
+                <span className="text-sm font-medium">Event</span>
+                <Select value={tempEvent} onValueChange={(val) => setTempEvent(val as string)}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="All Events">
+                      {tempEvent === "ALL"
+                        ? "All Events"
+                        : tempEvent === "NONE"
+                          ? "No Event"
+                          : (() => {
+                              const ev = events.find((e: any) => e.id === tempEvent);
+                              return ev ? `${ev.emoji || "🎉"} ${ev.name}` : "All Events";
+                            })()}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    <SelectItem value="ALL">All Events</SelectItem>
+                    <SelectItem value="NONE">No Event</SelectItem>
+                    {events.map((ev: any) => (
+                      <SelectItem key={ev.id} value={ev.id}>
+                        {ev.emoji || "🎉"} {ev.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <DialogFooter className="flex flex-col sm:flex-row sm:justify-between sm:space-x-2 gap-2 mt-4">
               <Button type="button" variant="ghost" onClick={() => {
                 setTempCategory("ALL");
                 setTempMember("ALL");
                 setTempTag("ALL");
+                setTempEvent("ALL");
                 setTempMonth(getISTMonthString());
               }}>
                 Reset defaults
@@ -487,6 +560,19 @@ export default function TransactionsPage() {
               </button>
             </Badge>
           )}
+          {filterEvent !== "ALL" && (
+            <Badge variant="secondary" className="flex items-center gap-1.5 px-2 py-0.5 rounded-md font-normal">
+              {filterEvent === "NONE"
+                ? "No Event"
+                : (() => {
+                    const ev = events.find((e: any) => e.id === filterEvent);
+                    return ev ? `${ev.emoji || "🎉"} ${ev.name}` : "Event";
+                  })()}
+              <button onClick={() => { setFilterEvent("ALL"); setCurrentPage(1); }} className="hover:bg-muted rounded-full p-0.5">
+                <X className="h-3 w-3" />
+              </button>
+            </Badge>
+          )}
           {selectedMonth !== getISTMonthString() && (
             <Badge variant="secondary" className="flex items-center gap-1.5 px-2 py-0.5 rounded-md font-normal">
               {(() => {
@@ -511,7 +597,19 @@ export default function TransactionsPage() {
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs">{selectedIds.size}</span>
             <span>transactions selected</span>
           </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setBulkEventId(events[0]?.id || "NONE");
+                setIsBulkEventModalOpen(true);
+              }}
+              disabled={isBulkUpdating}
+              className="flex-1 sm:flex-none"
+            >
+              <CalendarRange className="w-4 h-4 mr-2" /> Event
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => setIsBulkTagModalOpen(true)} disabled={isBulkUpdating} className="flex-1 sm:flex-none">
               <Tag className="w-4 h-4 mr-2" /> Tag
             </Button>
@@ -683,6 +781,46 @@ export default function TransactionsPage() {
               mutateTx((prev: any[] | undefined) => prev ? prev.map(t => t.id === updatedTx.id ? updatedTx : t) : []);
             }}
           />
+
+          {isBulkEventModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3">
+              <div className="w-full max-w-sm rounded-[24px] border border-white/14 bg-[#111329]/95 p-6 shadow-2xl relative text-white">
+                <button
+                  onClick={() => setIsBulkEventModalOpen(false)}
+                  className="absolute right-4 top-4 rounded-full p-2 hover:bg-white/10 transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+                <h3 className="text-lg font-bold mb-2">Assign Event</h3>
+                <p className="text-sm text-white/60 mb-4">
+                  Link the {selectedIds.size} selected transaction{selectedIds.size === 1 ? "" : "s"} to an event, or unlink them.
+                </p>
+                <Select value={bulkEventId} onValueChange={(val) => setBulkEventId(val as string)}>
+                  <SelectTrigger className="w-full mb-4 bg-white/[0.06] border-white/14 text-white">
+                    <SelectValue placeholder="Choose an event">
+                      {bulkEventId === "NONE"
+                        ? "No Event (Unlink)"
+                        : (() => {
+                            const ev = events.find((e: any) => e.id === bulkEventId);
+                            return ev ? `${ev.emoji || "🎉"} ${ev.name}` : "Choose an event";
+                          })()}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    <SelectItem value="NONE">No Event (Unlink)</SelectItem>
+                    {events.map((ev: any) => (
+                      <SelectItem key={ev.id} value={ev.id}>
+                        {ev.emoji || "🎉"} {ev.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button className="w-full" onClick={handleBulkAssignEvent} disabled={isBulkUpdating}>
+                  {isBulkUpdating ? "Updating..." : "Apply Event"}
+                </Button>
+              </div>
+            </div>
+          )}
 
           {isBulkTagModalOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">

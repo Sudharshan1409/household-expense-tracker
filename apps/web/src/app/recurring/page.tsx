@@ -29,6 +29,17 @@ import { TemplateModal } from "@/components/recurring/recurring-modal";
 import { AddExpenseModal } from "@/components/transactions/add-expense-modal";
 import { getCategoryStyle } from "@/lib/category-style";
 import { getISTMonthString, formatINR } from "@/lib/format";
+import { buildUpcomingBillsDailySeries } from "@/lib/finance";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip as RechartsTooltip,
+  CartesianGrid,
+  Cell,
+} from "recharts";
 import { toast } from "sonner";
 import { fetchAuthSession } from "aws-amplify/auth";
 
@@ -72,6 +83,9 @@ export default function RecurringPage() {
     (t: any) => t.transactionType !== "INCOME" && t.lastPaidMonth !== currentMonth
   );
   const totalStillDue = openExpenseTemplates.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
+  const upcomingSeries = buildUpcomingBillsDailySeries(templates, new Date(), 7);
+  const upcoming7Total = upcomingSeries.reduce((sum, d) => sum + d.amount, 0);
+  const hasDueDates = templates.some((t: any) => t.transactionType !== "INCOME" && t.dueDay);
 
   return (
     <div className="space-y-6">
@@ -111,6 +125,74 @@ export default function RecurringPage() {
             <span className={`rounded-full px-3.5 py-1 text-xs font-semibold ${openExpenseTemplates.length === 0 ? "status-lime" : "status-amber"}`}>
               {openExpenseTemplates.length === 0 ? "All caught up" : `${openExpenseTemplates.length} open`}
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* 7-Day Upcoming Bills Chart */}
+      {hasDueDates && (
+        <div className="glass-card rounded-[28px] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base sm:text-lg font-semibold text-white">Due in the Next 7 Days</h2>
+              <p className="text-xs text-white/55">
+                {upcoming7Total > 0
+                  ? `${formatINR(upcoming7Total)} scheduled across upcoming unpaid bills`
+                  : "Nothing due in the next 7 days"}
+              </p>
+            </div>
+            <span className="rounded-full bg-white/[0.08] border border-white/12 px-3 py-1 text-xs font-semibold text-white/85 tabular-nums">
+              {formatINR(upcoming7Total)}
+            </span>
+          </div>
+          <div className="h-[190px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={upcomingSeries} margin={{ top: 8, right: 6, left: -14, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.08)" />
+                <XAxis
+                  dataKey="label"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "rgba(255,255,255,0.65)" }}
+                />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "rgba(255,255,255,0.5)" }}
+                  tickFormatter={(v) => (v >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`)}
+                />
+                <RechartsTooltip
+                  cursor={{ fill: "rgba(255,255,255,0.06)" }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const row = payload[0].payload;
+                    return (
+                      <div className="rounded-xl border border-white/15 bg-[#12102c]/95 px-3 py-2 text-xs text-white shadow-xl">
+                        <p className="font-semibold mb-0.5">{row.label}</p>
+                        <p className="tabular-nums text-amber-200 font-bold">{formatINR(row.amount)}</p>
+                        {row.names?.length > 0 && (
+                          <p className="text-white/65 mt-1">{row.names.join(", ")}</p>
+                        )}
+                      </div>
+                    );
+                  }}
+                />
+                <Bar dataKey="amount" radius={[8, 8, 4, 4]} maxBarSize={38}>
+                  {upcomingSeries.map((entry, idx) => (
+                    <Cell
+                      key={entry.dateKey}
+                      fill={
+                        entry.amount <= 0
+                          ? "rgba(255,255,255,0.08)"
+                          : idx === 0
+                            ? "#fda4af"
+                            : "#fbbf24"
+                      }
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
       )}

@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useHousehold } from "@/components/providers/household-provider";
 import { getTransactionsFromDate, updateTransactionDebtLink } from "@/actions/transaction";
 import { updateHouseholdDebts } from "@/actions/household";
+import { computeDebtStatus } from "@/lib/finance";
 import { fetchAuthSession } from "aws-amplify/auth";
 import { 
-  CreditCard, Plus, ArrowUpRight, TrendingDown, 
+  CreditCard, Plus, Minus, ArrowUpRight, TrendingDown, 
   Trash2, Landmark, CheckCircle2, AlertCircle, CalendarClock, Edit2, History
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -66,6 +67,37 @@ export default function DebtPlannerPage() {
 
   // Projection Simulation
   const [extraAvalancheBudget, setExtraAvalancheBudget] = useState<number>(0);
+  const saveDebtsTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const stepDebtMinimumPayment = (debtId: string, delta: number) => {
+    setDebts((prev) => {
+      const next = prev.map((d) =>
+        d.id === debtId
+          ? { ...d, minimumPayment: Math.max(0, Number(d.minimumPayment || 0) + delta) }
+          : d
+      );
+      if (saveDebtsTimerRef.current) clearTimeout(saveDebtsTimerRef.current);
+      saveDebtsTimerRef.current = setTimeout(async () => {
+        if (!activeHousehold) return;
+        try {
+          const session = await fetchAuthSession();
+          const token = session.tokens?.idToken?.toString();
+          if (!token) return;
+          await updateHouseholdDebts(token, activeHousehold.householdId, next);
+          refreshHouseholds();
+        } catch {
+          toast.error("Failed to save minimum payment update");
+        }
+      }, 500);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (saveDebtsTimerRef.current) clearTimeout(saveDebtsTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (activeHousehold) {
@@ -189,73 +221,7 @@ export default function DebtPlannerPage() {
     }
   };
 
-  const getActiveRate = (targetDate: Date, debt: any) => {
-    if (!debt.rateChanges || debt.rateChanges.length === 0) return debt.interestRate;
-    
-    let activeRate = debt.rateChanges[0].rate;
-    for (const change of debt.rateChanges) {
-      if (new Date(change.date).getTime() <= targetDate.getTime()) {
-        activeRate = change.rate;
-      }
-    }
-    return activeRate;
-  };
-
-  // Calculate current balances using Smart Amortization
-  const getDebtStatus = (debt: any) => {
-    const linkedTxs = transactions.filter(t => t.linkedDebtId === debt.id).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    
-    let currentBalance = debt.originalBalance;
-    let totalInterestPaid = 0;
-    let totalPrincipalPaid = 0;
-    
-    let lastDate = new Date(debt.createdAt);
-
-    linkedTxs.forEach(tx => {
-      const txDate = new Date(tx.date);
-      // Calculate months between last transaction and this one
-      const monthsDiff = Math.max(0, (txDate.getFullYear() - lastDate.getFullYear()) * 12 + (txDate.getMonth() - lastDate.getMonth()));
-      
-      // Add interest for elapsed months using the rate active at txDate
-      const activeRate = getActiveRate(txDate, debt);
-      const monthlyRate = (activeRate / 100) / 12;
-      const interestCharge = currentBalance * monthlyRate * monthsDiff;
-      currentBalance += interestCharge;
-      
-      // Apply payment
-      const payment = tx.amount;
-      const interestPortion = Math.min(interestCharge, payment); // Simplified: payment covers interest first
-      const principalPortion = payment - interestPortion;
-      
-      totalInterestPaid += interestPortion;
-      totalPrincipalPaid += principalPortion;
-      currentBalance -= payment;
-      
-      lastDate = txDate;
-    });
-
-    // Add interest from last transaction to TODAY
-    let accruedInterest = 0;
-    const now = new Date();
-    const finalMonthsDiff = Math.max(0, (now.getFullYear() - lastDate.getFullYear()) * 12 + (now.getMonth() - lastDate.getMonth()));
-    if (finalMonthsDiff > 0) {
-      const activeRate = getActiveRate(now, debt);
-      const monthlyRate = (activeRate / 100) / 12;
-      const interestCharge = currentBalance * monthlyRate * finalMonthsDiff;
-      currentBalance += interestCharge;
-      accruedInterest = interestCharge;
-    }
-
-    currentBalance = Math.max(0, currentBalance);
-
-    return {
-      currentBalance,
-      totalInterestPaid,
-      totalPrincipalPaid,
-      accruedInterest,
-      progress: Math.min(100, ((debt.originalBalance - currentBalance) / debt.originalBalance) * 100)
-    };
-  };
+  const getDebtStatus = (debt: any) => computeDebtStatus(debt, transactions);
 
   // Projection engine for Avalanche
   const generateProjection = () => {
@@ -659,18 +625,42 @@ export default function DebtPlannerPage() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 border-t pt-4">
-                      <div>
-                        <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">Min. Pay</p>
-                        <p className="font-semibold text-sm">₹{debt.minimumPayment.toLocaleString('en-IN')}</p>
+                    <div className="border-t pt-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
+                        <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Min. Monthly Pay</p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => stepDebtMinimumPayment(debt.id, -500)}
+                            title="Decrease monthly payment by ₹500"
+                            aria-label="Decrease monthly payment"
+                            className="h-7 w-7 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-white/80 shrink-0"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <p className="font-semibold text-sm tabular-nums min-w-[78px] text-center">
+                            ₹{Number(debt.minimumPayment || 0).toLocaleString('en-IN')}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => stepDebtMinimumPayment(debt.id, 500)}
+                            title="Increase monthly payment by ₹500"
+                            aria-label="Increase monthly payment"
+                            className="h-7 w-7 rounded-full border border-white/14 bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center text-white/80 shrink-0"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">Principal</p>
-                        <p className="font-semibold text-sm text-emerald-500">₹{Math.round(status.totalPrincipalPaid).toLocaleString('en-IN')}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">Interest</p>
-                        <p className="font-semibold text-sm text-red-400">₹{Math.round(status.totalInterestPaid).toLocaleString('en-IN')}</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">Principal Paid</p>
+                          <p className="font-semibold text-sm text-emerald-500 tabular-nums">₹{Math.round(status.totalPrincipalPaid).toLocaleString('en-IN')}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1">Interest Paid</p>
+                          <p className="font-semibold text-sm text-red-400 tabular-nums">₹{Math.round(status.totalInterestPaid).toLocaleString('en-IN')}</p>
+                        </div>
                       </div>
                     </div>
                   </CardContent>

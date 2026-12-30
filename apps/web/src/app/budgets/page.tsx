@@ -121,9 +121,9 @@ export default function BudgetsPage() {
     activeHousehold?.householdId
   );
 
-  const { data: events = [] } = useAuthSWR(getEvents, activeHousehold?.householdId);
+  const { data: events = [], isLoading: isEventsLoading } = useAuthSWR(getEvents, activeHousehold?.householdId);
 
-  const isLoading = isTxLoading || isMemsLoading;
+  const isLoading = isTxLoading || isMemsLoading || isEventsLoading;
 
   useEffect(() => {
     // Sync individual category budgets
@@ -659,6 +659,144 @@ export default function BudgetsPage() {
           );
         })()}
       </div>
+
+      {/* 100-Dot Income Allocation Matrix */}
+      {(() => {
+        const myMonthlyIncome = transactions
+          .filter((tx) => tx.transactionType === "INCOME")
+          .reduce((sum: number, tx: any) => {
+            const share = tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? Number(tx.amount || 0) : 0);
+            return sum + Number(share || 0);
+          }, 0);
+        const myFixedSpend = Math.max(0, grossTotalMySpend - totalMySpend);
+        const variableBudgetsSum = (activeHousehold?.categories || [])
+          .filter((cat: string) => !fixedCategories.includes(cat))
+          .reduce((sum: number, cat: string) => sum + Number(categoryBudgets[cat] || 0), 0);
+        const variableAllocated = variableBudgetsSum > 0 ? variableBudgetsSum : myBudgetNum;
+        const debtMinimumsSum = (activeHousehold?.metadata?.debts || []).reduce(
+          (sum: number, d: any) => sum + Number(d.minimumPayment || 0),
+          0
+        );
+        const totalAllocated = myFixedSpend + variableAllocated + debtMinimumsSum;
+        const base = myMonthlyIncome > 0 ? myMonthlyIncome : totalAllocated;
+        const hasIncome = myMonthlyIncome > 0;
+        const freeAmount = hasIncome ? myMonthlyIncome - totalAllocated : 0;
+        const isOverAllocated = hasIncome && totalAllocated > myMonthlyIncome;
+
+        if (base <= 0) return null;
+
+        const segments = [
+          { key: "fixed", label: "Fixed Bills", amount: myFixedSpend, color: "#60a5fa" },
+          { key: "variable", label: variableBudgetsSum > 0 ? "Variable Budgets" : "Monthly Budget", amount: variableAllocated, color: "#a78bfa" },
+          { key: "debt", label: "Debt Mins", amount: debtMinimumsSum, color: "#fbbf24" },
+          ...(hasIncome && freeAmount > 0
+            ? [{ key: "free", label: "Free / Savings", amount: freeAmount, color: "#34d399" }]
+            : []),
+        ].filter((s) => s.amount > 0);
+
+        const dotCounts = segments.map((s) => ({
+          ...s,
+          pct: (s.amount / base) * 100,
+          dots: Math.floor((s.amount / base) * 100),
+        }));
+        let remainder = 100 - dotCounts.reduce((s, d) => s + d.dots, 0);
+        const byFraction = [...dotCounts].sort(
+          (a, b) => (b.pct - Math.floor(b.pct)) - (a.pct - Math.floor(a.pct))
+        );
+        for (let i = 0; i < byFraction.length && remainder > 0; i++) {
+          byFraction[i].dots += 1;
+          remainder -= 1;
+        }
+        const dots: Array<{ color: string; label: string }> = [];
+        if (isOverAllocated) {
+          // Show proportional share of totalAllocated, highlighting excess dots in rose
+          const allocatedTotal = totalAllocated || 1;
+          const overRatio = Math.min(1, (totalAllocated - myMonthlyIncome) / allocatedTotal);
+          const overDots = Math.max(1, Math.round(overRatio * 100));
+          const okDots = 100 - overDots;
+          let remainingOk = okDots;
+          segments.forEach((seg, idx) => {
+            const count =
+              idx === segments.length - 1
+                ? remainingOk
+                : Math.min(remainingOk, Math.round((seg.amount / allocatedTotal) * okDots));
+            for (let i = 0; i < count; i++) {
+              dots.push({ color: seg.color, label: seg.label });
+            }
+            remainingOk -= count;
+          });
+          while (dots.length < 100) {
+            dots.push({ color: "#fb7185", label: "Over-allocated" });
+          }
+        } else {
+          dotCounts.forEach((seg) => {
+            for (let i = 0; i < seg.dots; i++) {
+              dots.push({ color: seg.color, label: seg.label });
+            }
+          });
+          while (dots.length < 100) {
+            dots.push({ color: "rgba(255,255,255,0.12)", label: "Unallocated" });
+          }
+        }
+
+        return (
+          <div className="glass-card rounded-[28px] p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg sm:text-xl font-semibold text-white">Income Allocation</h2>
+                <p className="text-xs text-white/55 mt-0.5">
+                  {hasIncome
+                    ? `Every dot = 1% of your ₹${Math.round(myMonthlyIncome).toLocaleString("en-IN")} income in ${selectedMonth}`
+                    : "No income logged this month — showing share of planned commitments"}
+                </p>
+              </div>
+              {hasIncome && (
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${isOverAllocated ? "status-rose" : "status-lime"}`}>
+                  {isOverAllocated
+                    ? `Over by ₹${Math.round(Math.abs(freeAmount)).toLocaleString("en-IN")}`
+                    : `₹${Math.round(freeAmount).toLocaleString("en-IN")} free`}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-6 items-start sm:items-center">
+              <div className="grid grid-cols-10 gap-1.5 shrink-0">
+                {dots.slice(0, 100).map((dot, idx) => (
+                  <div
+                    key={idx}
+                    title={`${dot.label} (1%)`}
+                    className="h-3.5 w-3.5 sm:h-4 sm:w-4 rounded-[5px] transition-transform hover:scale-125"
+                    style={{ backgroundColor: dot.color }}
+                  />
+                ))}
+              </div>
+
+              <div className="flex-1 grid grid-cols-2 gap-3 w-full">
+                {dotCounts.map((seg) => (
+                  <div
+                    key={seg.key}
+                    className="rounded-2xl bg-white/[0.045] border border-white/[0.08] p-3 flex items-center gap-2.5"
+                  >
+                    <span
+                      className="h-3 w-3 rounded-full shrink-0"
+                      style={{ backgroundColor: seg.color }}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-white/60 truncate">{seg.label}</p>
+                      <p className="text-sm font-bold text-white tabular-nums">
+                        {Math.round(seg.pct)}%{" "}
+                        <span className="text-[11px] font-normal text-white/50">
+                          ₹{Math.round(seg.amount).toLocaleString("en-IN")}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Category Budgets Card */}
       <div className="glass-card rounded-[28px] p-6 space-y-6">

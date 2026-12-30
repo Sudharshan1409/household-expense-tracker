@@ -10,6 +10,7 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import { getMonthlySummaryOp, getMonthlySummaryUpdateOps } from "@/lib/summary";
 import { normalizeTags, computeSplits } from "@/lib/finance";
+import { deleteReceiptObjectBestEffort } from "@/lib/s3-cleanup";
 import crypto from "node:crypto";
 
 export interface TransactionInput {
@@ -449,6 +450,9 @@ export async function deleteTransaction(idToken: string, householdId: string, sk
   transactItems.push(summaryOp);
 
   await db.send(new TransactWriteCommand({ TransactItems: transactItems }));
+  if (existing.Item.receiptUrl) {
+    await deleteReceiptObjectBestEffort(existing.Item.receiptUrl, householdId);
+  }
   return true;
 }
 

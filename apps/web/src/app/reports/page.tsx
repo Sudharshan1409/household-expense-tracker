@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { KPICard } from "@/components/ui/kpi-card";
 import { PageLoader } from "@/components/ui/page-loader";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
-import { getRecentTransactions, getMonthlySummaries } from "@/actions/transaction";
+import { getRecentTransactions, getMonthlySummaries, getTransactionsFromDate } from "@/actions/transaction";
 import { getHouseholdMembers } from "@/actions/household";
+import { computeDebtStatus } from "@/lib/finance";
 import { getISTMonthString, escapeCSVField, formatINR } from "@/lib/format";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend, LineChart, Line, XAxis, YAxis, CartesianGrid, BarChart, Bar } from "recharts";
 import { MonthPicker } from "@/components/ui/month-picker";
@@ -155,6 +156,13 @@ export default function ReportsPage() {
     activeHousehold?.householdId
   );
 
+  const debtsList: any[] = activeHousehold?.metadata?.debts || [];
+  const { data: allDebtHistoryTxs = [] } = useAuthSWR(
+    getTransactionsFromDate,
+    debtsList.length > 0 ? activeHousehold?.householdId : null,
+    ["2000-01-01"]
+  );
+
   const isLoading = isTxLoading || isMembersLoading;
 
   const getMemberName = (id: string) => {
@@ -287,11 +295,11 @@ export default function ReportsPage() {
     );
   }, 0);
 
-  const totalDebtOriginal = (activeHousehold?.metadata?.debts || []).reduce(
-    (sum: number, d: any) => sum + Number(d.originalBalance || 0),
+  const totalDebtRemaining = debtsList.reduce(
+    (sum: number, d: any) => sum + computeDebtStatus(d, allDebtHistoryTxs).currentBalance,
     0
   );
-  const netWorthEstimate = allTimeSaved - totalDebtOriginal;
+  const netWorthEstimate = allTimeSaved - totalDebtRemaining;
 
   // Custom Tooltip Formatter
   const CustomTooltip = ({ active, payload, label }: any) => {
@@ -764,8 +772,8 @@ export default function ReportsPage() {
                     <span className="font-semibold text-emerald-200">{formatINR(allTimeSaved)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-emerald-100/75">Original Debts</span>
-                    <span className="font-semibold text-rose-200">-{formatINR(totalDebtOriginal)}</span>
+                    <span className="text-emerald-100/75">Remaining Debts</span>
+                    <span className="font-semibold text-rose-200">-{formatINR(Math.round(totalDebtRemaining))}</span>
                   </div>
                 </div>
               </div>
