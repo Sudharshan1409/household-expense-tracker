@@ -161,3 +161,17 @@ test("getOverdueBills returns only unpaid past-due expense templates in current 
   assert.equal(overdue[1].description, "WiFi");
   assert.equal(overdue[1].daysOverdue, 3);
 });
+
+test("notification preference helpers merge defaults and filter types", async () => {
+  const { mergeNotificationPreferences, isNotificationTypeEnabled } = await import(
+    "../notification-prefs.ts"
+  );
+  const prefs = mergeNotificationPreferences({ txDeleted: false, billDue: false });
+  assert.equal(prefs.txCreated, true);
+  assert.equal(prefs.txDeleted, false);
+  assert.equal(prefs.billDue, false);
+  assert.equal(isNotificationTypeEnabled(prefs, "TX_CREATED"), true);
+  assert.equal(isNotificationTypeEnabled(prefs, "TX_DELETED"), false);
+  assert.equal(isNotificationTypeEnabled(prefs, "BILL_DUE"), false);
+  assert.equal(isNotificationTypeEnabled(prefs, "EVENT_COMPLETED"), true);
+});

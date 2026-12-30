@@ -1,5 +1,6 @@
 import { db, TABLE_NAME } from "@/lib/db";
 import { QueryCommand, BatchWriteCommand, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { isNotificationTypeEnabled } from "@/lib/notification-prefs";
 import crypto from "node:crypto";
 
 export type NotificationType =
@@ -41,21 +42,23 @@ export async function createHouseholdNotifications(
           ":pk": `HOUSEHOLD#${householdId}`,
           ":skPrefix": "MEMBER#",
         },
-        ProjectionExpression: "userId",
+        ProjectionExpression: "userId, notificationPrefs",
       })
     );
 
-    let recipientIds = (membersRes.Items || [])
-      .map((m: any) => m.userId as string)
-      .filter(Boolean);
+    let recipients = (membersRes.Items || []).filter((m: any) => Boolean(m.userId));
 
     if (options?.targetUserIds && options.targetUserIds.length > 0) {
       const targetSet = new Set(options.targetUserIds);
-      recipientIds = recipientIds.filter((uid) => targetSet.has(uid));
+      recipients = recipients.filter((m: any) => targetSet.has(m.userId));
     }
     if (!options?.includeActor && payload.actorUserId) {
-      recipientIds = recipientIds.filter((uid) => uid !== payload.actorUserId);
+      recipients = recipients.filter((m: any) => m.userId !== payload.actorUserId);
     }
+
+    const recipientIds = recipients
+      .filter((m: any) => isNotificationTypeEnabled(m.notificationPrefs, payload.type))
+      .map((m: any) => m.userId as string);
 
     if (recipientIds.length === 0) return;
 
