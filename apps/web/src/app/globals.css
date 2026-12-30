@@ -247,19 +247,38 @@
   background: rgba(255, 255, 255, 0.24);
 }
 
-/* Force sonner close button to center-right inside the toast */
+/* Force sonner close button to center-right inside the toast without overlapping action buttons */
 [data-sonner-toast] [data-close-button] {
   top: 50% !important;
   bottom: auto !important;
   transform: translateY(-50%) !important;
-  right: 1rem !important;
+  right: 0.75rem !important;
   left: auto !important;
   position: absolute !important;
   margin: 0 !important;
-  background-color: var(--background) !important;
-  border: 1px solid var(--border) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: rgba(255, 255, 255, 0.75) !important;
 }
 
-[data-sonner-toast] [data-content] {
-  padding-right: 2.5rem !important;
+[data-sonner-toast] [data-close-button]:hover {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+}
+
+[data-sonner-toast]:not(:has([data-button])) [data-content] {
+  padding-right: 2.25rem !important;
+}
+
+[data-sonner-toast]:has([data-button]) {
+  padding-right: 2.75rem !important;
+  gap: 0.75rem !important;
+}
+
+[data-sonner-toast] [data-button] {
+  border-radius: 9999px !important;
+  padding-left: 0.875rem !important;
+  padding-right: 0.875rem !important;
+  font-weight: 600 !important;
+  flex-shrink: 0 !important;
 }

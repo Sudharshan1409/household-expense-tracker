@@ -172,7 +172,7 @@ export default function ReportsPage() {
   const incomeTxs = transactions.filter(tx => tx.transactionType === "INCOME");
 
   const getSpendShare = (tx: any) => viewMode === "household" ? tx.amount : (tx.isShared ? (tx.splits?.[currentUserId || ""] || 0) : (tx.paidBy === currentUserId ? tx.amount : 0));
-  const getIncomeShare = (tx: any) => viewMode === "household" ? tx.amount : (tx.splits?.[currentUserId || ""] || (tx.paidBy === currentUserId ? tx.amount : 0));
+  const getIncomeShare = (tx: any) => viewMode === "household" ? tx.amount : (tx.splits?.[currentUserId || ""] ?? (tx.paidBy === currentUserId ? tx.amount : 0));
 
   const mySpend = expenseTxs.reduce((sum, tx) => sum + getSpendShare(tx), 0);
   const myIncome = incomeTxs.reduce((sum, tx) => sum + getIncomeShare(tx), 0);

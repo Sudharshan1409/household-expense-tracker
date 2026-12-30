@@ -70,7 +70,7 @@ export async function createTransaction(
   const dateIso = data.date || now;
   const cleanTags = normalizeTags(data.tags);
   const transactionType = data.transactionType || "EXPENSE";
-  const isShared = transactionType === "INCOME" ? false : Boolean(data.isShared);
+  const isShared = Boolean(data.isShared);
   const paidBy = data.paidBy || user.userId;
   const finalSplits = computeSplits(
     {
@@ -175,7 +175,7 @@ export async function updateTransaction(
   const oldTags = normalizeTags(existing.tags);
   const newTags = normalizeTags(data.tags);
   const transactionType = data.transactionType || existing.transactionType || "EXPENSE";
-  const isShared = transactionType === "INCOME" ? false : Boolean(data.isShared);
+  const isShared = Boolean(data.isShared);
   const paidBy = data.paidBy || existing.paidBy || user.userId;
   const finalSplits = computeSplits(
     {

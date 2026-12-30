@@ -595,7 +595,19 @@ export default function TransactionsPage() {
                       {isIncome ? "+" : ""}{formatINRPrecise(Number(tx.amount || 0))}
                     </div>
                     <div className={`text-xs mt-0.5 font-medium ${isPayer ? "text-emerald-300/90" : "text-white/55"}`}>
-                      {isPayer ? "Paid by you" : tx.isShared ? `Your share: ${formatINRPrecise(myLiability)}` : `Paid by ${getMemberName(tx.paidBy)}`}
+                      {isIncome
+                        ? isPayer
+                          ? tx.isShared
+                            ? `Received by you • Your share: ${formatINRPrecise(myLiability)}`
+                            : "Received by you"
+                          : tx.isShared
+                            ? `Your share: ${formatINRPrecise(myLiability)}`
+                            : `Received by ${getMemberName(tx.paidBy)}`
+                        : isPayer
+                          ? "Paid by you"
+                          : tx.isShared
+                            ? `Your share: ${formatINRPrecise(myLiability)}`
+                            : `Paid by ${getMemberName(tx.paidBy)}`}
                     </div>
                   </div>
                 </div>

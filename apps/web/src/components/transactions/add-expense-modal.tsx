@@ -231,7 +231,7 @@ export function AddExpenseModal({
       return;
     }
 
-    const effectiveShared = transactionType === "EXPENSE" && isShared;
+    const effectiveShared = Boolean(isShared);
     let payloadSplits: Record<string, number> = {};
 
     if (effectiveShared) {
@@ -719,125 +719,139 @@ export function AddExpenseModal({
               )}
             </div>
 
-            {/* Split Toggle */}
-            {transactionType === "EXPENSE" && (
-              <div className="border border-white/12 rounded-2xl overflow-hidden bg-white/[0.04]">
-                <div
-                  className="flex items-center justify-between p-4 cursor-pointer hover:bg-white/[0.05] transition-colors"
-                  onClick={() => setIsShared(!isShared)}
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`p-2 rounded-xl ${
-                        isShared ? "bg-indigo-500/25 text-indigo-200" : "bg-white/10 text-white/55"
-                      }`}
-                    >
-                      <SplitSquareHorizontal className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <h3 className="font-medium text-sm text-white">Split this expense</h3>
-                      <p className="text-xs text-white/55">Share this cost with household members</p>
-                    </div>
+            {/* Split Toggle (Expenses & Income) */}
+            <div className="border border-white/12 rounded-2xl overflow-hidden bg-white/[0.04]">
+              <div
+                className="flex items-center justify-between p-4 cursor-pointer hover:bg-white/[0.05] transition-colors"
+                onClick={() => setIsShared(!isShared)}
+              >
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`p-2 rounded-xl ${
+                      isShared
+                        ? transactionType === "INCOME"
+                          ? "bg-emerald-500/25 text-emerald-200"
+                          : "bg-indigo-500/25 text-indigo-200"
+                        : "bg-white/10 text-white/55"
+                    }`}
+                  >
+                    <SplitSquareHorizontal className="h-4 w-4" />
                   </div>
-                  <div className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full">
-                    <input type="checkbox" className="sr-only" checked={isShared} readOnly />
-                    <span
-                      className={`flex h-5 w-9 rounded-full transition-colors ${
-                        isShared ? "bg-indigo-500" : "bg-white/20"
-                      }`}
-                    />
-                    <span
-                      className={`absolute left-0.5 inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                        isShared ? "translate-x-4" : "translate-x-0"
-                      }`}
-                    />
+                  <div>
+                    <h3 className="font-medium text-sm text-white">
+                      {transactionType === "INCOME" ? "Split this income" : "Split this expense"}
+                    </h3>
+                    <p className="text-xs text-white/55">
+                      {transactionType === "INCOME"
+                        ? "Divide this income among household members"
+                        : "Share this cost with household members"}
+                    </p>
                   </div>
                 </div>
+                <div className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full">
+                  <input type="checkbox" className="sr-only" checked={isShared} readOnly />
+                  <span
+                    className={`flex h-5 w-9 rounded-full transition-colors ${
+                      isShared
+                        ? transactionType === "INCOME"
+                          ? "bg-emerald-500"
+                          : "bg-indigo-500"
+                        : "bg-white/20"
+                    }`}
+                  />
+                  <span
+                    className={`absolute left-0.5 inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                      isShared ? "translate-x-4" : "translate-x-0"
+                    }`}
+                  />
+                </div>
+              </div>
 
-                {isShared && (
-                  <div className="p-4 border-t border-white/10 space-y-4">
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2">
-                        <label className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                          Split Method
-                        </label>
-                        <Tooltip>
-                          <TooltipTrigger type="button" className="text-white/50 hover:text-white">
-                            <Info className="h-3.5 w-3.5" />
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p className="w-[200px] text-xs">
-                              <strong>Equally:</strong> Divided evenly among members.
-                              <br />
-                              <strong>Percentage:</strong> Define the % each person owes.
-                              <br />
-                              <strong>Exact:</strong> Define the exact ₹ each person owes.
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
-                      <div className="flex gap-2">
-                        {(["EQUAL", "PERCENTAGE", "EXACT"] as const).map((type) => (
-                          <Button
-                            key={type}
-                            type="button"
-                            variant={splitType === type ? "default" : "outline"}
-                            size="sm"
-                            className={`flex-1 rounded-full ${
-                              splitType === type
-                                ? "bg-white text-[#0c0e22] hover:bg-white/90"
-                                : "border-white/14 bg-white/[0.05] text-white/75 hover:bg-white/12"
-                            }`}
-                            onClick={() => {
-                              setSplitType(type);
-                              const defaultSplit: Record<string, number> = {};
-                              members.forEach((m) => (defaultSplit[m.userId] = 0));
-                              setSplits(defaultSplit);
-                            }}
-                          >
-                            {type === "EQUAL" ? "Equally" : type === "PERCENTAGE" ? "Percentage" : "Exact"}
-                          </Button>
+              {isShared && (
+                <div className="p-4 border-t border-white/10 space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <label className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+                        Split Method
+                      </label>
+                      <Tooltip>
+                        <TooltipTrigger type="button" className="text-white/50 hover:text-white">
+                          <Info className="h-3.5 w-3.5" />
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p className="w-[200px] text-xs">
+                            <strong>Equally:</strong> Divided evenly among members.
+                            <br />
+                            <strong>Percentage:</strong> Define the % each person{" "}
+                            {transactionType === "INCOME" ? "receives" : "owes"}.
+                            <br />
+                            <strong>Exact:</strong> Define the exact ₹ each person{" "}
+                            {transactionType === "INCOME" ? "receives" : "owes"}.
+                          </p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+                    <div className="flex gap-2">
+                      {(["EQUAL", "PERCENTAGE", "EXACT"] as const).map((type) => (
+                        <Button
+                          key={type}
+                          type="button"
+                          variant={splitType === type ? "default" : "outline"}
+                          size="sm"
+                          className={`flex-1 rounded-full ${
+                            splitType === type
+                              ? "bg-white text-[#0c0e22] hover:bg-white/90"
+                              : "border-white/14 bg-white/[0.05] text-white/75 hover:bg-white/12"
+                          }`}
+                          onClick={() => {
+                            setSplitType(type);
+                            const defaultSplit: Record<string, number> = {};
+                            members.forEach((m) => (defaultSplit[m.userId] = 0));
+                            setSplits(defaultSplit);
+                          }}
+                        >
+                          {type === "EQUAL" ? "Equally" : type === "PERCENTAGE" ? "Percentage" : "Exact"}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {splitType !== "EQUAL" ? (
+                    <div className="space-y-2.5 pt-1">
+                      <label className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+                        Member Splits
+                      </label>
+                      <div className="space-y-2">
+                        {members.map((m) => (
+                          <div key={m.userId} className="flex items-center justify-between gap-3">
+                            <span className="text-sm font-medium text-white truncate flex-1">
+                              {m.userName || "Unknown"}
+                            </span>
+                            <div className="flex items-center gap-2 w-1/3 relative">
+                              <input
+                                type="number"
+                                step="0.01"
+                                className="flex h-9 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-1 text-sm text-white text-right pr-7 tabular-nums focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                                placeholder="0"
+                                value={splits[m.userId] || ""}
+                                onChange={(e) => handleSplitChange(m.userId, e.target.value)}
+                              />
+                              <span className="absolute right-3 text-xs text-white/55 pointer-events-none">
+                                {splitType === "PERCENTAGE" ? "%" : "₹"}
+                              </span>
+                            </div>
+                          </div>
                         ))}
                       </div>
                     </div>
-
-                    {splitType !== "EQUAL" ? (
-                      <div className="space-y-2.5 pt-1">
-                        <label className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
-                          Member Splits
-                        </label>
-                        <div className="space-y-2">
-                          {members.map((m) => (
-                            <div key={m.userId} className="flex items-center justify-between gap-3">
-                              <span className="text-sm font-medium text-white truncate flex-1">
-                                {m.userName || "Unknown"}
-                              </span>
-                              <div className="flex items-center gap-2 w-1/3 relative">
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  className="flex h-9 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-1 text-sm text-white text-right pr-7 tabular-nums focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                                  placeholder="0"
-                                  value={splits[m.userId] || ""}
-                                  onChange={(e) => handleSplitChange(m.userId, e.target.value)}
-                                />
-                                <span className="absolute right-3 text-xs text-white/55 pointer-events-none">
-                                  {splitType === "PERCENTAGE" ? "%" : "₹"}
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-white/55 text-center italic py-1">
-                        Split equally among all {members.length} members.
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+                  ) : (
+                    <p className="text-xs text-white/55 text-center italic py-1">
+                      Split equally among all {members.length} members.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div className="mt-4 flex gap-3 pt-4 border-t border-white/10">
               <Button
