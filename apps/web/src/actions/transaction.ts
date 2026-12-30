@@ -25,6 +25,7 @@ export interface TransactionInput {
   receiptUrl?: string;
   tags?: string[];
   linkedDebtId?: string;
+  eventId?: string;
 }
 
 async function ensureTagsInMetadata(householdId: string, tags: string[]) {
@@ -103,6 +104,7 @@ export async function createTransaction(
   };
   if (data.receiptUrl) transactionItem.receiptUrl = data.receiptUrl;
   if (data.linkedDebtId) transactionItem.linkedDebtId = data.linkedDebtId;
+  if (data.eventId) transactionItem.eventId = data.eventId;
 
   const transactItems: any[] = [
     {
@@ -120,6 +122,18 @@ export async function createTransaction(
         Item: {
           ...transactionItem,
           PK: `HOUSEHOLD#${householdId}#TAG#${tag}`,
+        },
+      },
+    });
+  }
+
+  if (data.eventId) {
+    transactItems.push({
+      Put: {
+        TableName: TABLE_NAME,
+        Item: {
+          ...transactionItem,
+          PK: `HOUSEHOLD#${householdId}#EVENT#${data.eventId}`,
         },
       },
     });
@@ -212,10 +226,20 @@ export async function updateTransaction(
     else delete updatedItem.receiptUrl;
   }
 
+  const oldEventId: string | undefined = existing.eventId || undefined;
+  const newEventId: string | undefined =
+    data.eventId !== undefined ? (data.eventId || undefined) : oldEventId;
+
   if (data.linkedDebtId) {
     updatedItem.linkedDebtId = data.linkedDebtId;
   } else {
     delete updatedItem.linkedDebtId;
+  }
+
+  if (newEventId) {
+    updatedItem.eventId = newEventId;
+  } else {
+    delete updatedItem.eventId;
   }
 
   const transactItems: any[] = [];
@@ -275,6 +299,24 @@ export async function updateTransaction(
         },
       });
     }
+  }
+
+  // 2b. Event partition copy
+  if (oldEventId && (skChanged || oldEventId !== newEventId)) {
+    transactItems.push({
+      Delete: {
+        TableName: TABLE_NAME,
+        Key: { PK: `HOUSEHOLD#${householdId}#EVENT#${oldEventId}`, SK: oldSk },
+      },
+    });
+  }
+  if (newEventId) {
+    transactItems.push({
+      Put: {
+        TableName: TABLE_NAME,
+        Item: { ...updatedItem, PK: `HOUSEHOLD#${householdId}#EVENT#${newEventId}` },
+      },
+    });
   }
 
   // 3. Monthly summaries (1 op if same IST month, 2 ops if month changed)
@@ -391,6 +433,18 @@ export async function deleteTransaction(idToken: string, householdId: string, sk
     });
   }
 
+  if (existing.Item.eventId) {
+    transactItems.push({
+      Delete: {
+        TableName: TABLE_NAME,
+        Key: {
+          PK: `HOUSEHOLD#${householdId}#EVENT#${existing.Item.eventId}`,
+          SK: sk,
+        },
+      },
+    });
+  }
+
   const summaryOp = await getMonthlySummaryOp(householdId, existing.Item, "REMOVE");
   transactItems.push(summaryOp);
 
@@ -496,6 +550,18 @@ export async function updateTransactionTags(
         Item: {
           ...updatedItem,
           PK: `HOUSEHOLD#${householdId}#TAG#${tag}`,
+        },
+      },
+    });
+  }
+
+  if (existing.Item.eventId) {
+    transactItems.push({
+      Put: {
+        TableName: TABLE_NAME,
+        Item: {
+          ...updatedItem,
+          PK: `HOUSEHOLD#${householdId}#EVENT#${existing.Item.eventId}`,
         },
       },
     });
@@ -612,6 +678,83 @@ export async function updateTransactionDebtLink(
       Put: {
         TableName: TABLE_NAME,
         Item: { ...updatedItem, PK: `HOUSEHOLD#${householdId}#TAG#${tag}` },
+      },
+    });
+  }
+
+  if (existing.Item.eventId) {
+    transactItems.push({
+      Put: {
+        TableName: TABLE_NAME,
+        Item: { ...updatedItem, PK: `HOUSEHOLD#${householdId}#EVENT#${existing.Item.eventId}` },
+      },
+    });
+  }
+
+  await db.send(new TransactWriteCommand({ TransactItems: transactItems }));
+  return true;
+}
+
+/**
+ * Updates eventId atomically across main transaction item, all #TAG# copies,
+ * and old/new #EVENT# index partitions.
+ */
+export async function updateTransactionEventLink(
+  idToken: string,
+  householdId: string,
+  sk: string,
+  eventId?: string
+) {
+  const user = await verifyToken(idToken);
+  await verifyHouseholdMember(user.userId, householdId);
+
+  const existing = await db.send(
+    new GetCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: `HOUSEHOLD#${householdId}`, SK: sk },
+      ConsistentRead: true,
+    })
+  );
+  if (!existing.Item) throw new Error("Transaction not found");
+
+  const oldEventId: string | undefined = existing.Item.eventId || undefined;
+  const newEventId: string | undefined = eventId || undefined;
+
+  const updatedItem = { ...existing.Item };
+  if (newEventId) {
+    updatedItem.eventId = newEventId;
+  } else {
+    delete updatedItem.eventId;
+  }
+
+  const tags = normalizeTags(existing.Item.tags);
+  const transactItems: any[] = [
+    { Put: { TableName: TABLE_NAME, Item: updatedItem } },
+  ];
+
+  for (const tag of tags) {
+    transactItems.push({
+      Put: {
+        TableName: TABLE_NAME,
+        Item: { ...updatedItem, PK: `HOUSEHOLD#${householdId}#TAG#${tag}` },
+      },
+    });
+  }
+
+  if (oldEventId && oldEventId !== newEventId) {
+    transactItems.push({
+      Delete: {
+        TableName: TABLE_NAME,
+        Key: { PK: `HOUSEHOLD#${householdId}#EVENT#${oldEventId}`, SK: sk },
+      },
+    });
+  }
+
+  if (newEventId) {
+    transactItems.push({
+      Put: {
+        TableName: TABLE_NAME,
+        Item: { ...updatedItem, PK: `HOUSEHOLD#${householdId}#EVENT#${newEventId}` },
       },
     });
   }

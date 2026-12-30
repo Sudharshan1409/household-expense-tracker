@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
 import { getRecentTransactions, createTransaction } from "@/actions/transaction";
+import { getEvents } from "@/actions/event";
 import { AddExpenseModal, ScannedReceiptData } from "@/components/transactions/add-expense-modal";
 import { TransactionDetailsModal } from "@/components/transactions/transaction-details-modal";
 import { useHousehold } from "@/components/providers/household-provider";
@@ -219,6 +220,8 @@ export default function Dashboard() {
     [1000, prevMonthString]
   );
 
+  const { data: events = [] } = useAuthSWR(getEvents, activeHousehold?.householdId);
+
   const isLoadingTx = isTxLoading || isPrevTxLoading;
 
   const handleTransactionSuccess = () => {
@@ -232,6 +235,13 @@ export default function Dashboard() {
 
   const isIndividual = viewMode === "individual";
   const fixedCategories = activeHousehold?.fixedCategories || [];
+  const excludedEventIds = events
+    .filter((e: any) => e.excludeFromMonthlyBudget)
+    .map((e: any) => e.id);
+  const excludedEventSet = new Set(excludedEventIds);
+  const isExcludedFromBudget = (tx: any) =>
+    fixedCategories.includes(tx.category) ||
+    (tx.eventId && excludedEventSet.has(tx.eventId));
 
   const getExpenseShare = (tx: any) =>
     isIndividual
@@ -272,7 +282,9 @@ export default function Dashboard() {
   const activeFixedSpend = expenseTxs
     .filter((tx) => fixedCategories.includes(tx.category))
     .reduce((sum, tx) => sum + getExpenseShare(tx), 0);
-  const activeVariableSpend = activeSpend - activeFixedSpend;
+  const activeVariableSpend = expenseTxs
+    .filter((tx) => !isExcludedFromBudget(tx))
+    .reduce((sum, tx) => sum + getExpenseShare(tx), 0);
 
   const activeIncome = incomeTxs.reduce((sum, tx) => sum + getIncomeShare(tx), 0);
   const activeNet = activeIncome - activeSpend;
@@ -305,7 +317,7 @@ export default function Dashboard() {
 
   // Next-to-usual: compare variable spend through the same day-of-month
   const prevVariableToSameDay = prevExpenseTxs
-    .filter((tx) => !fixedCategories.includes(tx.category))
+    .filter((tx) => !isExcludedFromBudget(tx))
     .filter((tx) => getISTNow(tx.date || tx.createdAt).getUTCDate() <= currentDay)
     .reduce((sum, tx) => sum + getExpenseShare(tx), 0);
   const usualDelta = activeVariableSpend - prevVariableToSameDay;
@@ -892,6 +904,7 @@ export default function Dashboard() {
           currentUserId={currentUserId}
           selectedMonth={selectedMonth}
           fixedCategories={fixedCategories}
+          excludedEventIds={excludedEventIds}
           viewMode={viewMode}
         />
       </div>

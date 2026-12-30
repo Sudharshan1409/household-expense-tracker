@@ -250,11 +250,18 @@ export async function deleteHousehold(idToken: string, householdId: string) {
   const tags: string[] = metaRes.Item?.tags || [];
 
   const mainKeys = await queryAllPartitionKeys(`HOUSEHOLD#${householdId}`);
+  const eventIds = mainKeys
+    .filter((k) => k.SK.startsWith("EVENT#"))
+    .map((k) => k.SK.slice("EVENT#".length));
+
   const tagKeyLists = await Promise.all(
     tags.map((tag) => queryAllPartitionKeys(`HOUSEHOLD#${householdId}#TAG#${tag}`))
   );
+  const eventKeyLists = await Promise.all(
+    eventIds.map((eventId) => queryAllPartitionKeys(`HOUSEHOLD#${householdId}#EVENT#${eventId}`))
+  );
 
-  const allKeys = [...mainKeys, ...tagKeyLists.flat()];
+  const allKeys = [...mainKeys, ...tagKeyLists.flat(), ...eventKeyLists.flat()];
   if (allKeys.length > 0) {
     await batchDeleteKeys(allKeys);
   }

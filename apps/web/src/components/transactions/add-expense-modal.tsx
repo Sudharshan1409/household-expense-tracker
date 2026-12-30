@@ -6,6 +6,8 @@ import { X, Receipt, SplitSquareHorizontal, Camera, Info } from "lucide-react";
 import { fetchAuthSession } from "aws-amplify/auth";
 import { createTransaction, updateTransaction } from "@/actions/transaction";
 import { getHouseholdMembers, addHouseholdTag } from "@/actions/household";
+import { getEvents } from "@/actions/event";
+import { findMatchingEventForDate, type HouseholdEvent } from "@/lib/events";
 import { Badge } from "@/components/ui/badge";
 import { getUploadPresignedUrl } from "@/actions/s3";
 import { useHousehold } from "@/components/providers/household-provider";
@@ -29,6 +31,7 @@ export interface ScannedReceiptData {
   splitType?: "EQUAL" | "PERCENTAGE" | "EXACT" | "NONE";
   splits?: Record<string, number>;
   linkedDebtId?: string;
+  eventId?: string;
 }
 
 interface AddExpenseModalProps {
@@ -85,6 +88,8 @@ export function AddExpenseModal({
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [linkedDebtId, setLinkedDebtId] = useState("");
+  const [eventId, setEventId] = useState("");
+  const [events, setEvents] = useState<HouseholdEvent[]>([]);
   const [hasAiData, setHasAiData] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
@@ -115,8 +120,12 @@ export function AddExpenseModal({
       const session = await fetchAuthSession();
       const token = session.tokens?.idToken?.toString();
       if (!token) return;
-      const mems = await getHouseholdMembers(token, householdId);
+      const [mems, evs] = await Promise.all([
+        getHouseholdMembers(token, householdId),
+        getEvents(token, householdId).catch(() => [] as HouseholdEvent[]),
+      ]);
       setMembers(mems);
+      setEvents(evs);
 
       if (!editTransaction && !initialData?.splits && mems.length > 0) {
         setSplits((prev) => {
@@ -167,6 +176,7 @@ export function AddExpenseModal({
       setTags(editTransaction.tags || []);
       setTagInput("");
       setLinkedDebtId(editTransaction.linkedDebtId || "");
+      setEventId(editTransaction.eventId || "");
       setReceiptFile(null);
       setExistingReceiptUrl(editTransaction.receiptUrl);
       setAiSuggestedTags([]);
@@ -198,6 +208,7 @@ export function AddExpenseModal({
       setTags(initialData?.tags && initialData.isShared !== undefined ? initialData.tags : []);
       setTagInput("");
       setLinkedDebtId(initialData?.linkedDebtId || "");
+      setEventId(initialData?.eventId || "");
       setReceiptFile(initialData?.file || null);
       setExistingReceiptUrl(undefined);
       setAiSuggestedTags(initialData?.tags && initialData.isShared === undefined ? initialData.tags : []);
@@ -313,6 +324,7 @@ export function AddExpenseModal({
           transactionType === "EXPENSE" && category.toLowerCase() === "loan" && linkedDebtId
             ? linkedDebtId
             : undefined,
+        eventId: eventId || undefined,
       };
 
       let savedResult: any = undefined;
@@ -498,6 +510,56 @@ export function AddExpenseModal({
                   </div>
                 )}
               </div>
+
+              {/* Event Picker */}
+              {events.length > 0 && (() => {
+                const txDayKey = datetime ? datetime.slice(0, 10) : "";
+                const suggestedEvent =
+                  !isEditing && !eventId && txDayKey
+                    ? findMatchingEventForDate(events, txDayKey)
+                    : null;
+                const visibleEvents = events.filter(
+                  (ev) => ev.status !== "COMPLETED" || ev.id === eventId
+                );
+                const selectedEventObj = events.find((ev) => ev.id === eventId);
+
+                return (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-white/70">Event (Optional)</label>
+                    <Select
+                      value={eventId || "none"}
+                      onValueChange={(val: any) => setEventId(val === "none" ? "" : val || "")}
+                      disabled={isLoading}
+                    >
+                      <SelectTrigger className="flex h-10 w-full rounded-xl border border-white/14 bg-white/[0.06] px-3 py-2 text-sm text-white">
+                        <SelectValue placeholder="-- None --">
+                          {selectedEventObj
+                            ? `${selectedEventObj.emoji || "🎉"} ${selectedEventObj.name}`
+                            : "-- None --"}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">-- None --</SelectItem>
+                        {visibleEvents.map((ev) => (
+                          <SelectItem key={ev.id} value={ev.id}>
+                            {ev.emoji || "🎉"} {ev.name}
+                            {ev.status === "COMPLETED" ? " (Completed)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {suggestedEvent && (
+                      <button
+                        type="button"
+                        onClick={() => setEventId(suggestedEvent.id)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/35 bg-indigo-500/15 hover:bg-indigo-500/25 px-3 py-1 text-[11px] font-medium text-indigo-200 transition-colors"
+                      >
+                        ✨ Attach to {suggestedEvent.emoji || "🎉"} {suggestedEvent.name}?
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Paid By Selector */}
               {members.length > 0 && (

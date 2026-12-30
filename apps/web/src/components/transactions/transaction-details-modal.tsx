@@ -6,7 +6,9 @@ import { X, Receipt, User, Loader2, Trash2, Pencil, Copy } from "lucide-react";
 import { fetchAuthSession } from "aws-amplify/auth";
 import { getHouseholdMembers, addHouseholdTag } from "@/actions/household";
 import { getDownloadPresignedUrl } from "@/actions/s3";
-import { deleteTransaction, updateTransactionTags, updateTransactionDebtLink } from "@/actions/transaction";
+import { deleteTransaction, updateTransactionTags, updateTransactionDebtLink, updateTransactionEventLink } from "@/actions/transaction";
+import { getEvents } from "@/actions/event";
+import type { HouseholdEvent } from "@/lib/events";
 import { useHousehold } from "@/components/providers/household-provider";
 import { getCategoryStyle } from "@/lib/category-style";
 import { formatINRPrecise } from "@/lib/format";
@@ -61,12 +63,18 @@ export function TransactionDetailsModal({
   const [isEditingDebt, setIsEditingDebt] = useState(false);
   const [selectedDebtId, setSelectedDebtId] = useState("");
 
+  const [events, setEvents] = useState<HouseholdEvent[]>([]);
+  const [isEditingEvent, setIsEditingEvent] = useState(false);
+  const [selectedEventId, setSelectedEventId] = useState("");
+
   useEffect(() => {
     if (transaction) {
       setTags(transaction.tags || []);
       setSelectedDebtId(transaction.linkedDebtId || "");
+      setSelectedEventId(transaction.eventId || "");
       setIsEditingTags(false);
       setIsEditingDebt(false);
+      setIsEditingEvent(false);
       setTagInput("");
     }
   }, [transaction]);
@@ -77,8 +85,12 @@ export function TransactionDetailsModal({
       const session = await fetchAuthSession();
       const token = session.tokens?.idToken?.toString();
       if (token && householdId) {
-        const mems = await getHouseholdMembers(token, householdId);
+        const [mems, evs] = await Promise.all([
+          getHouseholdMembers(token, householdId),
+          getEvents(token, householdId).catch(() => [] as HouseholdEvent[]),
+        ]);
         setMembers(mems);
+        setEvents(evs);
       }
     } catch (err) {
       console.error(err);
@@ -212,6 +224,28 @@ export function TransactionDetailsModal({
     }
   };
 
+  const handleSaveEventLink = async () => {
+    try {
+      const session = await fetchAuthSession();
+      const token = session.tokens?.idToken?.toString();
+      if (!token) return;
+
+      const eventToSave = selectedEventId === "" ? undefined : selectedEventId;
+      await updateTransactionEventLink(token, householdId, transaction.SK, eventToSave);
+      toast.success("Event link updated");
+      setIsEditingEvent(false);
+
+      if (onUpdate) {
+        onUpdate({
+          ...transaction,
+          eventId: eventToSave,
+        });
+      }
+    } catch {
+      toast.error("Failed to update event link");
+    }
+  };
+
   if (!isOpen || !transaction) return null;
 
   const getMemberName = (id: string) => {
@@ -262,6 +296,7 @@ export function TransactionDetailsModal({
           splits: transaction.splits || {},
           tags: transaction.tags || [],
           linkedDebtId: transaction.linkedDebtId,
+          eventId: transaction.eventId,
         }}
         onSuccess={() => {
           setIsDuplicateOpen(false);
@@ -389,6 +424,76 @@ export function TransactionDetailsModal({
                 )}
               </div>
             )}
+
+          {/* Event Section */}
+          {events.length > 0 && (
+            <div className="border-t border-white/10 pt-4">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-white/55">
+                  Event
+                </h3>
+                {!isEditingEvent && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingEvent(true)}
+                    className="text-xs text-indigo-300 hover:underline font-medium"
+                  >
+                    Edit Event
+                  </button>
+                )}
+              </div>
+
+              {!isEditingEvent ? (
+                <div className="flex items-center gap-2">
+                  {transaction.eventId ? (() => {
+                    const ev = events.find((e) => e.id === transaction.eventId);
+                    return ev ? (
+                      <Badge
+                        variant="outline"
+                        className="text-white border-white/20"
+                        style={{ backgroundColor: `${ev.color || "#3b82f6"}2a` }}
+                      >
+                        {ev.emoji || "🎉"} {ev.name}
+                      </Badge>
+                    ) : (
+                      <span className="text-xs text-white/45">Linked event removed</span>
+                    );
+                  })() : (
+                    <span className="text-xs text-white/45">Not linked to any event</span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <Select
+                    value={selectedEventId || "none"}
+                    onValueChange={(val: any) => setSelectedEventId(val === "none" ? "" : val || "")}
+                  >
+                    <SelectTrigger className="flex h-9 flex-1 rounded-xl border border-white/14 bg-white/[0.06] px-3 py-1 text-sm text-white">
+                      <SelectValue placeholder="-- None --">
+                        {selectedEventId && selectedEventId !== "none"
+                          ? (() => {
+                              const ev = events.find((e) => e.id === selectedEventId);
+                              return ev ? `${ev.emoji || "🎉"} ${ev.name}` : "-- None --";
+                            })()
+                          : "-- None --"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">-- None --</SelectItem>
+                      {events.map((ev) => (
+                        <SelectItem key={ev.id} value={ev.id}>
+                          {ev.emoji || "🎉"} {ev.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button size="sm" className="rounded-xl" onClick={handleSaveEventLink}>
+                    Save
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Tags Section */}
           <div className="border-t border-white/10 pt-4">

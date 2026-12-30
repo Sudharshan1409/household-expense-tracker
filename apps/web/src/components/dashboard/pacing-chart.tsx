@@ -19,6 +19,7 @@ interface PacingChartProps {
   currentUserId?: string | null;
   selectedMonth: string; // "YYYY-MM" format
   fixedCategories?: string[];
+  excludedEventIds?: string[];
   viewMode: "individual" | "household";
 }
 
@@ -36,6 +37,7 @@ export function PacingChart({
   currentUserId,
   selectedMonth,
   fixedCategories = [],
+  excludedEventIds = [],
   viewMode,
 }: PacingChartProps) {
   const {
@@ -65,11 +67,15 @@ export function PacingChart({
     const isCurrentMonth = year === now.getUTCFullYear() && month === now.getUTCMonth() + 1;
     const actualCurrentDay = isCurrentMonth ? now.getUTCDate() : daysInMonth;
 
+    const isExcluded = (t: any) =>
+      fixedCategories.includes(t.category) ||
+      (t.eventId && excludedEventIds.includes(t.eventId));
+
     const expenseTxs = transactions.filter(
-      (t) => t.transactionType !== "INCOME" && !fixedCategories.includes(t.category)
+      (t) => t.transactionType !== "INCOME" && !isExcluded(t)
     );
     const prevExpenseTxs = prevTransactions.filter(
-      (t) => t.transactionType !== "INCOME" && !fixedCategories.includes(t.category)
+      (t) => t.transactionType !== "INCOME" && !isExcluded(t)
     );
 
     const hasPrev = prevExpenseTxs.length > 0;
@@ -172,7 +178,7 @@ export function PacingChart({
       prevToday,
       activeBudget,
     };
-  }, [transactions, prevTransactions, budget, overallBudget, currentUserId, selectedMonth, fixedCategories, viewMode]);
+  }, [transactions, prevTransactions, budget, overallBudget, currentUserId, selectedMonth, fixedCategories, excludedEventIds, viewMode]);
 
   if (chartData.length === 0) return null;
 

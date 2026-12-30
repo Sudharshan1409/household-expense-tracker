@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getMonthlySummaries, getRecentTransactions, getTransactionsFromDate, getTransactionsByTag } from '@/actions/transaction';
 import { getHousehold, getHouseholdMembers } from '@/actions/household';
 import { getTemplates } from '@/actions/recurring';
+import { getEvents, getTransactionsByEvent } from '@/actions/event';
 import { verifyToken } from '@/lib/auth-server';
 
 // Allow streaming responses up to 30 seconds
@@ -150,6 +151,22 @@ If the user asks for a "chart", "graph", or "visual trend" of their spending/inc
           inputSchema: z.object({}),
           execute: async () => {
             return await getTemplates(idToken, householdId);
+          },
+        }),
+        getEvents: tool({
+          description: 'Get all household events (trips, weddings, festivals, projects) with their dates, budgets, and completion status.',
+          inputSchema: z.object({}),
+          execute: async () => {
+            return await getEvents(idToken, householdId);
+          },
+        }),
+        getTransactionsByEvent: tool({
+          description: 'Get all transactions linked to a specific event ID.',
+          inputSchema: z.object({
+            eventId: z.string().describe('The event ID returned by getEvents'),
+          }),
+          execute: async ({ eventId }) => {
+            return await getTransactionsByEvent(idToken, householdId, eventId);
           },
         }),
       },

@@ -16,6 +16,7 @@ import { HouseholdSwitcher } from "@/components/household/household-switcher";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
 import { getRecentTransactions, deleteTransaction, updateTransactionTags, getTransactionsFromDate } from "@/actions/transaction";
 import { getHouseholdMembers, addHouseholdTag } from "@/actions/household";
+import { getEvents } from "@/actions/event";
 import { AddExpenseModal, ScannedReceiptData } from "@/components/transactions/add-expense-modal";
 import { TransactionDetailsModal } from "@/components/transactions/transaction-details-modal";
 import { getCategoryStyle } from "@/lib/category-style";
@@ -58,6 +59,8 @@ export default function TransactionsPage() {
     getHouseholdMembers,
     activeHousehold?.householdId
   );
+
+  const { data: events = [] } = useAuthSWR(getEvents, activeHousehold?.householdId);
 
   const isLoadingTx = isTxLoading || isMembersLoading;
 
@@ -585,6 +588,17 @@ export default function TransactionsPage() {
                       <p className="font-semibold text-white truncate">{tx.description}</p>
                       <div className="flex items-center gap-2 text-xs text-white/55 mt-0.5 flex-wrap">
                         <span className="bg-white/[0.08] px-2 py-0.5 rounded-full text-white/75">{tx.category}</span>
+                        {tx.eventId && (() => {
+                          const ev = events.find((e: any) => e.id === tx.eventId);
+                          return ev ? (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-white border border-white/15"
+                              style={{ backgroundColor: `${ev.color || "#3b82f6"}28` }}
+                            >
+                              {ev.emoji || "🎉"} {ev.name}
+                            </span>
+                          ) : null;
+                        })()}
                         <span>•</span>
                         <span>{format(new Date(tx.date || tx.createdAt), "dd/MM/yyyy")}</span>
                       </div>

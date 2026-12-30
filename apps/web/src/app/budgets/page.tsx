@@ -9,6 +9,7 @@ import { PageLoader } from "@/components/ui/page-loader";
 import { Wallet, Target, AlertTriangle, Info, Edit2, X, Minus, Plus, ArrowLeftRight } from "lucide-react";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
 import { getRecentTransactions } from "@/actions/transaction";
+import { getEvents } from "@/actions/event";
 import { getHouseholdMembers, updateCategoryBudgets, updateHouseholdSettings, updateMemberBudget, clearMemberBudgetIncrease, updateMemberBudgetIncrease } from "@/actions/household";
 import { MonthPicker } from "@/components/ui/month-picker";
 import { getISTMonthString } from "@/lib/format";
@@ -119,6 +120,8 @@ export default function BudgetsPage() {
     getHouseholdMembers,
     activeHousehold?.householdId
   );
+
+  const { data: events = [] } = useAuthSWR(getEvents, activeHousehold?.householdId);
 
   const isLoading = isTxLoading || isMemsLoading;
 
@@ -251,7 +254,12 @@ export default function BudgetsPage() {
   }, {} as Record<string, number>);
 
   const fixedCategories = activeHousehold?.fixedCategories || [];
-  const variableExpenseTxs = expenseTxs.filter(tx => !fixedCategories.includes(tx.category));
+  const excludedEventSet = new Set(
+    events.filter((e: any) => e.excludeFromMonthlyBudget).map((e: any) => e.id)
+  );
+  const variableExpenseTxs = expenseTxs.filter(
+    (tx) => !fixedCategories.includes(tx.category) && !(tx.eventId && excludedEventSet.has(tx.eventId))
+  );
 
   const totalMySpend = variableExpenseTxs.reduce((acc: number, tx) => {
     const myShare = tx.isShared ? (tx.splits?.[currentUserId || ""] || 0) : (tx.paidBy === currentUserId ? tx.amount : 0);
