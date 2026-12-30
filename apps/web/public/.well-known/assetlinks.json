@@ -3,6 +3,9 @@
   "target": {
     "namespace": "android_app",
     "package_name": "com.household.tracker",
-    "sha256_cert_fingerprints": ["71:75:D1:85:D2:56:8F:DB:19:8E:3B:E6:BC:69:5D:E5:E0:65:72:13:1C:A5:D0:F2:B7:D2:B3:58:D9:8C:ED:A4"]
+    "sha256_cert_fingerprints": [
+      "71:75:D1:85:D2:56:8F:DB:19:8E:3B:E6:BC:69:5D:E5:E0:65:72:13:1C:A5:D0:F2:B7:D2:B3:58:D9:8C:ED:A4",
+      "22:66:22:63:26:1A:0D:AD:B2:DD:9B:D8:B3:1B:CF:3E:D8:EE:11:11:E2:09:7D:89:17:58:2C:BA:88:C8:0C:89"
+    ]
   }
 }]
