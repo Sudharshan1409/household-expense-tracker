@@ -7,6 +7,9 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -71,19 +74,24 @@ public final class NotificationHelper {
 
         PendingIntent pendingIntent = PendingIntent.getActivity(context, id, intent, pendingFlags);
 
-        int iconRes = context.getApplicationInfo().icon;
-        if (iconRes == 0) {
-            iconRes = android.R.drawable.ic_dialog_info;
-        }
+        Bitmap largeIcon = null;
+        try {
+            largeIcon = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher);
+        } catch (Exception ignored) {}
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, resolvedChannel)
-            .setSmallIcon(iconRes)
+            .setSmallIcon(R.drawable.ic_stat_fundtrack)
+            .setColor(Color.parseColor("#22d3ee"))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent);
+
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon);
+        }
 
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
