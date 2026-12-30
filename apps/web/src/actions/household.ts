@@ -12,6 +12,7 @@ import {
   TransactWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { deleteReceiptObjectsBestEffort } from "@/lib/s3-cleanup";
+import { createHouseholdNotifications } from "@/lib/notifications-server";
 import crypto from "node:crypto";
 
 /**
@@ -327,6 +328,16 @@ export async function joinHousehold(idToken: string, householdId: string, budget
       },
     })
   );
+
+  const actorName = user.name || user.email?.split("@")[0] || "A new member";
+  await createHouseholdNotifications(householdId, {
+    type: "MEMBER_JOINED",
+    title: `${actorName} joined ${householdMeta.Item.name || "the household"}`,
+    body: "You can now share expenses, events, and budgets together.",
+    route: "/households",
+    actorUserId: user.userId,
+    actorName,
+  });
 
   return true;
 }

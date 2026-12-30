@@ -12,23 +12,29 @@ import {
   Hash,
   CreditCard,
   Users,
+  Bell,
+  Smartphone,
 } from "lucide-react";
 import { UserMenu } from "@/components/auth/user-menu";
+import { useAppAlerts } from "@/components/providers/app-bridge";
 
 const navItems = [
   { href: "/", label: "Overview", icon: LayoutGrid },
   { href: "/transactions", label: "Spending", icon: ReceiptText },
+  { href: "/capture", label: "Auto-Capture", icon: Smartphone, badgeKey: "capture" as const },
   { href: "/budgets", label: "Budgets", icon: Wallet },
   { href: "/recurring", label: "Bills & Recurring", icon: CalendarClock },
   { href: "/savings", label: "Savings", icon: LineChart },
   { href: "/debt", label: "Debt Planner", icon: CreditCard },
   { href: "/reports", label: "Reports", icon: PieChart },
   { href: "/tags", label: "Tags & Events", icon: Hash },
+  { href: "/notifications", label: "Notifications", icon: Bell, badgeKey: "notif" as const },
   { href: "/households", label: "Households", icon: Users },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
+  const { unreadCount, captureCount } = useAppAlerts();
   if (pathname === "/onboarding" || pathname.startsWith("/auth") || pathname.startsWith("/invite")) {
     return null;
   }
@@ -46,8 +52,10 @@ export function Sidebar() {
       </div>
       <nav className="flex-1 overflow-y-auto py-5 custom-scrollbar">
         <ul className="grid gap-1 px-3">
-          {navItems.map(({ href, label, icon: Icon }) => {
+          {navItems.map(({ href, label, icon: Icon, badgeKey }) => {
             const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            const badgeCount =
+              badgeKey === "notif" ? unreadCount : badgeKey === "capture" ? captureCount : 0;
             return (
               <li key={href}>
                 <Link
@@ -59,7 +67,12 @@ export function Sidebar() {
                   }`}
                 >
                   <Icon className={`h-4 w-4 ${isActive ? "text-blue-300" : ""}`} />
-                  {label}
+                  <span className="flex-1 truncate">{label}</span>
+                  {badgeCount > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-indigo-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      {badgeCount > 99 ? "99+" : badgeCount}
+                    </span>
+                  )}
                 </Link>
               </li>
             );

@@ -11,6 +11,8 @@ import {
 import { getMonthlySummaryOp, getMonthlySummaryUpdateOps } from "@/lib/summary";
 import { normalizeTags, computeSplits } from "@/lib/finance";
 import { deleteReceiptObjectBestEffort } from "@/lib/s3-cleanup";
+import { createHouseholdNotifications, checkAndEmitBudgetAlert } from "@/lib/notifications-server";
+import { getISTMonthKey, formatINR } from "@/lib/format";
 import crypto from "node:crypto";
 
 export interface TransactionInput {
@@ -145,6 +147,76 @@ export async function createTransaction(
 
   await db.send(new TransactWriteCommand({ TransactItems: transactItems }));
   await ensureTagsInMetadata(householdId, cleanTags);
+
+  // Best-effort notifications to other household members + budget threshold check
+  const actorName = user.name || user.email?.split("@")[0] || "Someone";
+  const verb = transactionType === "INCOME" ? "added income" : "added";
+  await createHouseholdNotifications(householdId, {
+    type: "TX_CREATED",
+    title: `${actorName} ${verb} ${formatINR(Number(data.amount))}`,
+    body: `${transactionItem.description} • ${transactionItem.category}${isShared ? " (shared)" : ""}`,
+    route: "/transactions",
+    actorUserId: user.userId,
+    actorName,
+    meta: { transactionId, amount: Number(data.amount), category: transactionItem.category },
+  });
+
+  if (transactionType === "EXPENSE") {
+    try {
+      const monthKey = getISTMonthKey(dateIso);
+      const [metaRes, membersRes] = await Promise.all([
+        db.send(
+          new GetCommand({
+            TableName: TABLE_NAME,
+            Key: { PK: `HOUSEHOLD#${householdId}`, SK: "METADATA" },
+          })
+        ),
+        db.send(
+          new QueryCommand({
+            TableName: TABLE_NAME,
+            KeyConditionExpression: "PK = :pk AND begins_with(SK, :skPrefix)",
+            ExpressionAttributeValues: { ":pk": `HOUSEHOLD#${householdId}`, ":skPrefix": "MEMBER#" },
+          })
+        ),
+      ]);
+      const members = membersRes.Items || [];
+      const overallBudget = members.reduce(
+        (sum: number, m: any) =>
+          sum + Number(m.budget || 0) + Number(m.budgetIncreases?.[monthKey] || 0),
+        0
+      );
+      if (metaRes.Item && overallBudget > 0) {
+        const fixedSet = new Set<string>(metaRes.Item.fixedCategories || []);
+        const [yStr, mStr] = monthKey.split("-");
+        const y = parseInt(yStr, 10);
+        const m = parseInt(mStr, 10) - 1;
+        const startIso = new Date(Date.UTC(y, m, 1, 0, 0, 0) - 5.5 * 60 * 60 * 1000).toISOString();
+        const endIso = new Date(Date.UTC(y, m + 1, 1, 0, 0, 0) - 5.5 * 60 * 60 * 1000).toISOString();
+        const txRes = await db.send(
+          new QueryCommand({
+            TableName: TABLE_NAME,
+            KeyConditionExpression: "PK = :pk AND SK BETWEEN :start AND :end",
+            ExpressionAttributeValues: {
+              ":pk": `HOUSEHOLD#${householdId}`,
+              ":start": `TRANSACTION#${startIso}`,
+              ":end": `TRANSACTION#${endIso}`,
+            },
+            ProjectionExpression: "amount, category, transactionType",
+          })
+        );
+        const totalVariableSpend = (txRes.Items || []).reduce((sum: number, tx: any) => {
+          if (tx.transactionType === "INCOME") return sum;
+          if (fixedSet.has(tx.category)) return sum;
+          return sum + Number(tx.amount || 0);
+        }, 0);
+        if (totalVariableSpend > 0) {
+          await checkAndEmitBudgetAlert(householdId, monthKey, totalVariableSpend, overallBudget);
+        }
+      }
+    } catch (err) {
+      console.error("Post-create budget alert check failed:", err);
+    }
+  }
 
   return transactionId;
 }
@@ -327,6 +399,20 @@ export async function updateTransaction(
   await db.send(new TransactWriteCommand({ TransactItems: transactItems }));
   await ensureTagsInMetadata(householdId, newTags);
 
+  const actorName = user.name || user.email?.split("@")[0] || "Someone";
+  const oldAmt = Number(existing.amount || 0);
+  const newAmt = Number(data.amount);
+  const amtNote = oldAmt !== newAmt ? ` (${formatINR(oldAmt)} → ${formatINR(newAmt)})` : ` (${formatINR(newAmt)})`;
+  await createHouseholdNotifications(householdId, {
+    type: "TX_UPDATED",
+    title: `${actorName} edited a transaction`,
+    body: `${updatedItem.description}${amtNote}`,
+    route: "/transactions",
+    actorUserId: user.userId,
+    actorName,
+    meta: { transactionId, amount: newAmt },
+  });
+
   return updatedItem;
 }
 
@@ -453,6 +539,15 @@ export async function deleteTransaction(idToken: string, householdId: string, sk
   if (existing.Item.receiptUrl) {
     await deleteReceiptObjectBestEffort(existing.Item.receiptUrl, householdId);
   }
+  const actorName = user.name || user.email?.split("@")[0] || "Someone";
+  await createHouseholdNotifications(householdId, {
+    type: "TX_DELETED",
+    title: `${actorName} deleted a transaction`,
+    body: `${existing.Item.description || "Transaction"} (${formatINR(Number(existing.Item.amount || 0))})`,
+    route: "/transactions",
+    actorUserId: user.userId,
+    actorName,
+  });
   return true;
 }
 

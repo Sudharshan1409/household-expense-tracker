@@ -13,6 +13,7 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import type { HouseholdEvent, EventStatus } from "@/lib/events";
 import { normalizeTags } from "@/lib/finance";
+import { createHouseholdNotifications } from "@/lib/notifications-server";
 import crypto from "node:crypto";
 
 export interface EventInput {
@@ -89,6 +90,15 @@ export async function createEvent(
   if (typeof data.budget === "number" && data.budget > 0) item.budget = data.budget;
 
   await db.send(new PutCommand({ TableName: TABLE_NAME, Item: item }));
+  const actorName = user.name || user.email?.split("@")[0] || "Someone";
+  await createHouseholdNotifications(householdId, {
+    type: "EVENT_CREATED",
+    title: `${actorName} created event "${name}"`,
+    body: item.budget ? `Budget: ₹${Math.round(item.budget).toLocaleString("en-IN")}` : "Tap to view or add expenses.",
+    route: "/tags",
+    actorUserId: user.userId,
+    actorName,
+  });
   return item as HouseholdEvent;
 }
 
@@ -150,6 +160,17 @@ export async function updateEvent(
   }
 
   await db.send(new PutCommand({ TableName: TABLE_NAME, Item: updated }));
+  if (data.status === "COMPLETED" && existing.status !== "COMPLETED") {
+    const actorName = user.name || user.email?.split("@")[0] || "Someone";
+    await createHouseholdNotifications(householdId, {
+      type: "EVENT_COMPLETED",
+      title: `Event completed: ${updated.name}`,
+      body: `${actorName} marked "${updated.name}" as completed.`,
+      route: "/tags",
+      actorUserId: user.userId,
+      actorName,
+    });
+  }
   return updated as HouseholdEvent;
 }
 

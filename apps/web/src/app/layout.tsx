@@ -9,6 +9,7 @@ import { BottomNav } from "@/components/navigation/bottom-nav";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HouseholdProvider } from "@/components/providers/household-provider";
+import { AppBridgeProvider } from "@/components/providers/app-bridge";
 import { PullToRefreshWrapper } from "@/components/ui/pull-to-refresh";
 import { ChatBubble } from "@/components/ui/chat-bubble";
 import { OfflineBanner } from "@/components/ui/offline-banner";
@@ -60,19 +61,21 @@ export default function RootLayout({
             >
               <AuthGuard>
                 <HouseholdProvider>
-                  <div className="flex min-h-screen flex-col md:flex-row">
-                    <Sidebar />
-                    <main className="flex-1 pb-28 md:pb-8 overflow-y-auto">
-                      <PullToRefreshWrapper>
-                        <div className="container mx-auto p-4 md:p-8 max-w-6xl">
-                          {children}
-                        </div>
-                      </PullToRefreshWrapper>
-                    </main>
-                    <BottomNav />
-                  </div>
-                  <OfflineBanner />
-                  <ChatBubble />
+                  <AppBridgeProvider>
+                    <div className="flex min-h-screen flex-col md:flex-row">
+                      <Sidebar />
+                      <main className="flex-1 pb-28 md:pb-8 overflow-y-auto">
+                        <PullToRefreshWrapper>
+                          <div className="container mx-auto p-4 md:p-8 max-w-6xl">
+                            {children}
+                          </div>
+                        </PullToRefreshWrapper>
+                      </main>
+                      <BottomNav />
+                    </div>
+                    <OfflineBanner />
+                    <ChatBubble />
+                  </AppBridgeProvider>
                 </HouseholdProvider>
               </AuthGuard>
             </ThemeProvider>

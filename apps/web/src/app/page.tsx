@@ -19,8 +19,10 @@ import {
   UserPlus,
   Clock,
   Wallet,
+  Bell,
 } from "lucide-react";
 import { useAuthSWR } from "@/hooks/use-auth-swr";
+import { useAppAlerts } from "@/components/providers/app-bridge";
 import { getRecentTransactions, createTransaction } from "@/actions/transaction";
 import { getEvents } from "@/actions/event";
 import { getTemplates } from "@/actions/recurring";
@@ -86,6 +88,7 @@ function ProgressRing({ progress, size = 108, strokeWidth = 10 }: { progress: nu
 
 export default function Dashboard() {
   const { activeHousehold, isLoading: isHouseholdLoading, currentUserId } = useHousehold();
+  const { unreadCount } = useAppAlerts();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [scannedData, setScannedData] = useState<ScannedReceiptData | null>(null);
   const [isManageModalOpen, setIsManageModalOpen] = useState(false);
@@ -494,6 +497,18 @@ export default function Dashboard() {
                   <UserPlus className="h-4 w-4" />
                 </Button>
               )}
+              <Link
+                href="/notifications"
+                title="Notifications"
+                className="relative h-9 w-9 rounded-full border border-white/12 bg-white/[0.06] text-white/80 hover:bg-white/12 hover:text-white shrink-0 inline-flex items-center justify-center"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-indigo-500 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </Link>
               <Button
                 variant="ghost"
                 size="icon"
